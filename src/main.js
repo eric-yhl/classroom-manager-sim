@@ -3,7 +3,7 @@ import { START, MAP_W, MAP_H } from './data/maps.js';
 import { CONFIG } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
-import { floorLabels, labelAt } from './core/labels.js';
+import { visibleLabels } from './core/labels.js';
 import { createInput } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { rowsCanvas } from './render/spriteCache.js';
@@ -27,6 +27,7 @@ let game = null;
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
+let screenSize = { w: 0, h: 0 }; // 畫面的 CSS 大小
 const input = createInput(window, { isActive: () => game !== null });
 const floorLabelEl = document.getElementById('floor-label');
 const toastEl = document.getElementById('toast');
@@ -43,6 +44,7 @@ function layout() {
   });
   pixelScale = r.pixelScale;
   cssScale = r.cssScale;
+  if (screenSize.w !== r.cssW || screenSize.h !== r.cssH) screenSize = { w: r.cssW, h: r.cssH };
   if (canvas.width !== r.canvasW) canvas.width = r.canvasW;
   if (canvas.height !== r.canvasH) canvas.height = r.canvasH;
   canvas.style.width = `${r.cssW}px`;
@@ -156,22 +158,6 @@ function playerEntity(now) {
   return { kind: 'player', y: feet, z: 1, draw: g => g.drawImage(img, px, feet - img.height - bob) };
 }
 
-function currentLabels() {
-  const p = game.player;
-  const items = showAllLabels ? floorLabels(p.floor) : [];
-  const t = interactTarget(p);
-  if (t) {
-    const l = labelAt(p.floor, t.x, t.y);
-    if (l) {
-      const focused = { ...l, text: t.name, focus: true };
-      const i = items.findIndex(it => it.key === l.key);
-      if (i >= 0) items[i] = focused;
-      else items.push(focused);
-    }
-  }
-  return items;
-}
-
 function render(now) {
   if (!game) return;
   const p = game.player;
@@ -183,7 +169,7 @@ function render(now) {
   drawFloor(ctx, p.floor);
   drawEntities(ctx, [...floorProps(p.floor), playerEntity(now)]);
 
-  labelLayer.update(currentLabels(), cssScale);
+  labelLayer.update(visibleLabels(p, showAllLabels), cssScale, screenSize);
 
   const floorText = `${p.floor}F`;
   if (floorText !== lastFloorText) {

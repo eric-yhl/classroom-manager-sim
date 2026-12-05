@@ -41,3 +41,52 @@ test('label keys are unique per floor', () => {
     assert.equal(new Set(keys).size, keys.length);
   }
 });
+
+import { focusLabel, visibleLabels } from '../src/core/labels.js';
+
+test('floorLabels is cached per floor and cannot be mutated by callers', () => {
+  assert.equal(floorLabels(1), floorLabels(1));
+  assert.notEqual(floorLabels(1), floorLabels(2));
+  assert.ok(Object.isFrozen(floorLabels(1)));
+});
+
+test('focused label stays above the target when the player is below it', () => {
+  // 站在櫃台下方 (6,4) 面朝上
+  const l = focusLabel({ floor: 1, x: 6, y: 4, facing: 'up' });
+  assert.equal(l.text, '櫃台');
+  assert.ok(l.focus);
+  assert.equal(l.y, labelAt(1, 6, 3).y);
+});
+
+test('focused label moves above the player when the player stands on top of the target', () => {
+  // 站在櫃台上方 (6,2) 面朝下：標籤原本在櫃台頂端，會蓋住教室長的頭
+  const l = focusLabel({ floor: 1, x: 6, y: 2, facing: 'down' });
+  assert.equal(l.text, '櫃台');
+  assert.ok(l.y <= 2 - 0.5, `y=${l.y}`);
+  assert.equal(l.x, 6.5); // 水平置中在教室長上方
+});
+
+test('focused label never goes above the top of the map', () => {
+  // 2F 座位 1 (0,2) 在 (0,3) 面朝上：標籤在座位上方 y=2，不受影響
+  const l = focusLabel({ floor: 2, x: 0, y: 3, facing: 'up' });
+  assert.equal(l.text, '座位 1');
+  assert.ok(l.y >= 0);
+  // 1F 面談桌頂端是第 0 列，站在 (11,0) 面朝右：標籤不會小於 0
+  const m = focusLabel({ floor: 1, x: 11, y: 0, facing: 'right' });
+  assert.ok(m.y >= 0);
+});
+
+test('focusLabel is null when facing nothing', () => {
+  assert.equal(focusLabel({ floor: 1, x: 6, y: 1, facing: 'up' }), null);
+});
+
+test('visibleLabels returns the same array object while nothing changes', () => {
+  const p = { floor: 1, x: 6, y: 4, facing: 'up' };
+  const a = visibleLabels(p, true);
+  const b = visibleLabels({ ...p }, true);
+  assert.equal(a, b);
+  assert.equal(a.filter(l => l.focus).length, 1);
+  assert.equal(a.filter(l => l.text === '櫃台').length, 1);
+  assert.notEqual(visibleLabels(p, false), a);
+  assert.deepEqual(visibleLabels({ floor: 1, x: 6, y: 1, facing: 'up' }, false), []);
+});
