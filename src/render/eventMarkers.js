@@ -93,3 +93,30 @@ export function drawBusyBar(g, state, px, top) {
   g.fillStyle = '#7dff9a';
   g.fillRect(x, y, Math.round(w * k), 3);
 }
+
+// 提著的垃圾袋（倒垃圾，§8）：1 袋在右手、2 袋左右手各一
+const BAG = [
+  '..k.k..',
+  '...k...',
+  '.ggggg.',
+  'gggGggg',
+  'ggggggg',
+  'gGggggg',
+  'ggggggg',
+  '.ggggg.',
+];
+const BAG_PAL = { k: '#e8d6a0', g: '#2f2f3a', G: '#6a6a7e' };
+export function drawCarriedBags(g, n, px, feet) {
+  for (let i = 0; i < n; i++) {
+    const x = i === 0 ? px + 12 : px - 3;
+    const y = feet - 12;
+    for (let r = 0; r < BAG.length; r++) {
+      for (let c = 0; c < BAG[r].length; c++) {
+        const col = BAG_PAL[BAG[r][c]];
+        if (!col) continue;
+        g.fillStyle = col;
+        g.fillRect(x + c, y + r, 1, 1);
+      }
+    }
+  }
+}

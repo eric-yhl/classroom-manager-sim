@@ -52,6 +52,7 @@ export function createGame({ managerId, seed = 1 }) {
     goalHistory: [], // 每週評價 { week, goals, count, points, failed, streak }
     nextWeekDifficulty: 'normal', // A5／G8 事件設定下週難度（Phase F）
     inbox: [], // 區管的訊息（§9.1）
+    inboxRead: 0, // 訊息匣已讀到第幾則
     bins: { trashWC: null, trash1F: null }, // 兩個垃圾桶最後清空的絕對分鐘（A1 訪查的垃圾旗標）
     bonus: { missions: 0, comment: 0 }, // 加分任務、經理評語（Phase E）
     pendingGameOver: null, // 週五結算時決定：按繼續後提早結束

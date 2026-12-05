@@ -16,11 +16,16 @@ import { createFloaterLayer } from './render/floaters.js';
 import { createHud } from './render/hud.js';
 import { createDialog } from './render/dialog.js';
 import { createEventLog, deadlineText } from './render/eventLog.js';
-import { drawEventMarkers, drawBusyBar } from './render/eventMarkers.js';
+import { drawEventMarkers, drawBusyBar, drawCarriedBags } from './render/eventMarkers.js';
+import { drawTitleScene } from './render/scenes.js';
 import {
   eventAt, eventsAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
-  bookableStudents, startTask, spawnEvent, DEFS,
+  bookableStudents, startTask, spawnEvent, DEFS, carriedBags, tileTargets,
 } from './core/eventEngine.js';
+import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './core/save.js';
+import { finishGame } from './core/goals.js';
+import { withdraw } from './core/students.js';
+import { findPath } from './core/pathfind.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -44,6 +49,26 @@ const floaters = createFloaterLayer(document.getElementById('floaters'), { tileP
 const hud = createHud();
 const toastEl = document.getElementById('toast');
 const logEl = document.getElementById('eventlog');
+const goalsEl = document.getElementById('goals');
+const noticeEl = document.getElementById('notice');
+const titleEl = document.getElementById('title');
+const selectEl = document.getElementById('select');
+const playEl = document.getElementById('play');
+const confirmEl = document.getElementById('confirm');
+
+// localStorage 可能不能用（隱私模式、被停用）：拿不到就當作沒有存檔功能
+function safeStorage() {
+  try {
+    const st = window.localStorage;
+    const k = '__cms_probe';
+    st.setItem(k, '1');
+    st.removeItem(k);
+    return st;
+  } catch {
+    return null;
+  }
+}
+const storage = safeStorage();
 if (SPEED !== 1) {
   const badge = document.getElementById('hud-speed');
   badge.textContent = `×${SPEED}`;
@@ -58,6 +83,10 @@ const ui = {
   dialog: null, // { type: 'event', instId } | { type: 'phone' } | { type: 'students' }
   debugQueue: [...DEBUG_EVENTS],
   speed: SPEED, // 除錯時可以用 __game.setSpeed 改
+  inboxNotified: 0, // 已經跳過通知的訊息數
+  notice: null, // { until }
+  noticeQueue: [],
+  saveWarned: false,
 };
 // 會讓遊戲時間暫停的「擋住整個畫面」的頁面。
 // 注意：事件的對話框（之後的階段）不可以放進來——設計文件 §3：對話框開啟時時鐘不暫停。
@@ -73,8 +102,45 @@ const dialog = createDialog(document.getElementById('dialog'), { onPick: i => pi
 const eventLog = createEventLog(document.getElementById('eventlog'));
 input.setCapture(e => dialogKey(e));
 window.addEventListener('keydown', e => {
-  if (state && !dialog.open && e.code === 'KeyJ' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) eventLog.toggle();
+  if (!state || dialog.open || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyJ') eventLog.toggle();
+  else if (e.code === 'KeyM') toggleInbox();
 });
+function toggleInbox() {
+  if (!state) return;
+  hud.toggleInbox(state);
+  dismissNotice();
+  layout();
+}
+document.getElementById('inbox-btn').addEventListener('mousedown', e => e.preventDefault());
+document.getElementById('inbox-btn').addEventListener('click', toggleInbox);
+noticeEl.addEventListener('click', () => dismissNotice());
+
+// ───────── 區管訊息的通知（不擋畫面、不暫停；同時到的依序顯示）─────────
+function dismissNotice() {
+  ui.notice = null;
+  noticeEl.hidden = true;
+}
+function updateNotice(now) {
+  if (!state) return;
+  while (ui.inboxNotified < state.inbox.length) ui.noticeQueue.push(state.inbox[ui.inboxNotified++]);
+  if (hud.inboxOpen) { // 打開訊息匣就不用再跳
+    ui.noticeQueue.length = 0;
+    if (ui.notice) dismissNotice();
+    return;
+  }
+  if (ui.notice && now < ui.notice.until) return;
+  if (ui.notice) dismissNotice();
+  const m = ui.noticeQueue.shift();
+  if (!m || ui.modal) {
+    if (m) ui.noticeQueue.unshift(m);
+    return;
+  }
+  ui.notice = { until: now + 9000 };
+  noticeEl.querySelector('.notice-title').textContent = `${m.from}：${m.title}`;
+  noticeEl.querySelector('.notice-text').textContent = `${m.text}\n（按 M 打開訊息匣）`;
+  noticeEl.hidden = false;
+}
 
 // 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
 function layout() {
@@ -99,15 +165,27 @@ function layout() {
   const space = box.width - (r.left + r.cssW) - 16;
   const outside = space >= 176;
   const logW = outside ? Math.min(240, space) : 220;
+  // 本週目標：右邊有空間就放在事件紀錄上面；不然疊在地圖右上角
+  const goalsW = outside ? logW : 196;
+  goalsEl.style.width = `${goalsW}px`;
+  goalsEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - goalsW - 6}px`;
+  goalsEl.style.top = `${r.top + (outside ? 0 : 6)}px`;
+  goalsEl.classList.toggle('overlay', !outside);
   logEl.style.width = `${logW}px`;
   logEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - logW - 6}px`;
   // 疊在地圖上時：放在右下角（往上展開），而且一進入這個模式就先收合，免得蓋住面談桌等地方
-  logEl.style.top = outside ? `${r.top}px` : 'auto';
+  logEl.style.top = outside ? `${r.top + goalsEl.offsetHeight + 8}px` : 'auto';
+  // 區管訊息通知：右邊有空間就放在目標欄下面（蓋住事件紀錄一下子），不然疊在地圖左上角
+  noticeEl.classList.toggle('overlay', !outside);
+  noticeEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + 6}px`;
+  noticeEl.style.top = `${outside ? r.top + goalsEl.offsetHeight + 8 : r.top + 6}px`;
+  noticeEl.style.maxWidth = outside ? `${logW}px` : '';
   logEl.style.bottom = outside ? 'auto' : `${box.height - (r.top + r.cssH) + 6}px`;
   if (!outside && !logEl.classList.contains('overlay')) eventLog.setCollapsed(true);
   logEl.classList.toggle('overlay', !outside);
 }
 new ResizeObserver(layout).observe(stageEl);
+new ResizeObserver(layout).observe(goalsEl); // 目標欄高度變了（訊息匣打開）→ 事件紀錄跟著往下
 window.addEventListener('resize', layout);
 // 縮放瀏覽器或把視窗拖到另一個螢幕時 devicePixelRatio 會變
 function watchDpr() {
@@ -115,6 +193,80 @@ function watchDpr() {
   mq.addEventListener('change', () => { layout(); watchDpr(); }, { once: true });
 }
 watchDpr();
+
+// ───────── 標題畫面（§11）─────────
+let preview = null;
+function showTitle() {
+  titleEl.hidden = false;
+  selectEl.hidden = true;
+  playEl.hidden = true;
+  confirmEl.hidden = true;
+  preview = savePreview(storage);
+  const btn = document.getElementById('btn-continue');
+  const msg = document.getElementById('save-msg');
+  if (!preview.error) {
+    btn.hidden = false;
+    document.getElementById('continue-info').textContent = `第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}`;
+  } else btn.hidden = true;
+  const text = !storage ? SAVE_ERROR_TEXT.unavailable : SAVE_ERROR_TEXT[preview.error];
+  msg.hidden = !text;
+  msg.textContent = text ?? '';
+  (btn.hidden ? document.getElementById('btn-new') : btn).focus({ preventScroll: true });
+}
+
+function showSelect() {
+  confirmEl.hidden = true;
+  titleEl.hidden = true;
+  playEl.hidden = true;
+  selectEl.hidden = false;
+  document.getElementById('pick-female').focus({ preventScroll: true });
+}
+
+function setupTitle() {
+  drawTitleScene(document.getElementById('title-art'));
+  document.getElementById('btn-new').addEventListener('click', () => {
+    if (preview && !preview.error) {
+      document.getElementById('confirm-text').textContent =
+        `已經有一個存檔（第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}）。開新遊戲之後，舊的存檔會被覆蓋。`;
+      confirmEl.hidden = false;
+      document.getElementById('confirm-no').focus({ preventScroll: true });
+    } else showSelect();
+  });
+  document.getElementById('confirm-yes').addEventListener('click', showSelect);
+  document.getElementById('confirm-no').addEventListener('click', () => {
+    confirmEl.hidden = true;
+    document.getElementById('btn-new').focus({ preventScroll: true });
+  });
+  confirmEl.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('confirm-no').click(); });
+  document.getElementById('btn-continue').addEventListener('click', continueGame);
+  document.getElementById('select-back').addEventListener('click', showTitle);
+  document.getElementById('btn-again').addEventListener('click', () => { leaveGame(); showSelect(); });
+  document.getElementById('btn-title').addEventListener('click', () => { leaveGame(); showTitle(); });
+}
+
+function continueGame() {
+  const r = loadGame(storage);
+  if (r.error) { // 剛好被別的分頁改掉
+    showTitle();
+    return;
+  }
+  beginPlay(r.state);
+}
+
+// 結束畫面 → 標題／選角色：清掉這一局的畫面狀態
+function leaveGame() {
+  state = null;
+  manager = null;
+  hud.hideFinal();
+  hud.hideSummary();
+  hud.toggleInbox(null, false);
+  if (dialog.open) dialog.close();
+  ui.dialog = null;
+  ui.modal = null;
+  noticeEl.hidden = true;
+  ui.notice = null;
+  ui.noticeQueue.length = 0;
+}
 
 function setupSelect() {
   for (const [id, m] of Object.entries(MANAGERS)) {
@@ -135,11 +287,29 @@ function setupSelect() {
   }
 }
 
+let firstGame = true;
 function start(id) {
-  manager = MANAGERS[id];
-  state = createGame({ managerId: id, seed: SEED });
-  document.getElementById('select').hidden = true;
-  document.getElementById('play').hidden = false;
+  // ?seed= 只用在第一局；再玩一次換新的種子
+  const seed = firstGame ? SEED : (Date.now() >>> 0);
+  firstGame = false;
+  clearSave(storage); // 已經確認要覆蓋舊存檔
+  beginPlay(createGame({ managerId: id, seed }));
+}
+
+function beginPlay(s) {
+  state = s;
+  manager = MANAGERS[state.managerId] ?? MANAGERS.female;
+  titleEl.hidden = true;
+  selectEl.hidden = true;
+  playEl.hidden = false;
+  hud.reset();
+  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null });
+  ui.toasts.length = 0;
+  ui.noticeQueue.length = 0;
+  noticeEl.hidden = true;
+  floaters.clear();
+  // 今天（14:00）才到的訊息（週一的週目標）讀檔後也要跳通知
+  ui.inboxNotified = state.inbox.filter(m => m.day < state.clock.day).length;
   layout();
   openBlockingScreen();
 }
@@ -148,8 +318,13 @@ function start(id) {
 function openBlockingScreen() {
   const screen = blockingScreen(state);
   ui.modal = screen;
+  if (screen) dismissNotice();
   if (screen === 'summary') hud.showSummary(state);
-  else if (screen === 'final') hud.showFinal(state);
+  else if (screen === 'final') {
+    clearSave(storage); // 結束的遊戲不能「繼續」
+    if (dialog.open) closeDialog();
+    hud.showFinal(state);
+  }
 }
 
 function toggleLabels() {
@@ -167,6 +342,14 @@ function continueDay() {
   if (ui.modal !== 'summary') return;
   hud.hideSummary();
   advanceDay(state);
+  // §2：每天結算之後自動存檔（新的一天 14:00）
+  if (!state.finished) {
+    const r = saveGame(storage, state);
+    if (!r.ok && !ui.saveWarned) {
+      ui.saveWarned = true;
+      toast('沒辦法存檔（瀏覽器不允許），這一局不會自動存檔。', 4000);
+    }
+  }
   openBlockingScreen();
   if (ui.modal) return;
   ui.anim = null;
@@ -377,6 +560,14 @@ function handleEvents(events) {
       toast(`${e.name} 休會了……`, 3200);
     } else if (e.type === 'notice') {
       toast(e.text, 3200);
+    } else if (e.type === 'binCollected') {
+      toast(state.events.active.some(i => i.defId === 'trashRun' && i.step === 'door') ? '兩袋都拿到了！快拿去 1F 門口！' : '收好一袋，還有一個垃圾桶。', 2200);
+    } else if (e.type === 'trashDone') {
+      toast('垃圾準時拿到門口了！（倒垃圾 +1）', 2600);
+    } else if (e.type === 'gameOver') {
+      ui.anim = null;
+      if (dialog.open) closeDialog();
+      openBlockingScreen();
     } else if (e.type === 'dayEnded') {
       ui.anim = null;
       if (dialog.open) closeDialog();
@@ -436,6 +627,7 @@ function update(now) {
   }
   updatePlayer(now);
   syncDialog();
+  updateNotice(now);
 }
 
 function playerEntity(now) {
@@ -455,6 +647,7 @@ function playerEntity(now) {
     kind: 'player', y: feet, z: 2,
     draw: g => {
       g.drawImage(img, px, feet - img.height - bob);
+      drawCarriedBags(g, carriedBags(state), px, feet - bob);
       drawBusyBar(g, state, px, feet - img.height);
     },
   };
@@ -522,8 +715,38 @@ if (DEBUG) {
     setSpeed: n => { ui.speed = n; },
     spawn: id => spawnEvent(state, id, { out: [] })?.id ?? null,
     interact: () => { const i = eventAt(state, state.player); if (i) openEventDialog(i); return i?.id ?? null; },
+    // Phase D 驗證用
+    continueDay: () => continueDay(),
+    finish: (kind = 'graded', reason = null) => { finishGame(state, kind, reason); openBlockingScreen(); return state.ending; },
+    withdraw: n => { for (const st of state.students.filter(x => x.status === 'enrolled').slice(0, n)) withdraw(state, st); },
+    teleport: (floor, x, y, facing = 'down') => { state.player = { ...state.player, floor, x, y, facing }; ui.anim = null; },
+    // 走到某個物件旁邊（面對它）要按的方向鍵
+    pathTo: target => {
+      const DIR = { '0,-1': 'ArrowUp', '0,1': 'ArrowDown', '-1,0': 'ArrowLeft', '1,0': 'ArrowRight' };
+      let best = null;
+      for (const t of tileTargets(target)) {
+        for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+          const goal = { floor: t.floor, x: t.x + dx, y: t.y + dy };
+          const path = findPath(state.player, goal);
+          if (path && (!best || path.length < best.path.length)) best = { path, face: DIR[`${-dx},${-dy}`] };
+        }
+      }
+      if (!best) return null;
+      const keys = [];
+      let cur = { ...state.player };
+      for (const n of best.path) {
+        if (n.floor !== cur.floor) { cur = n; continue; } // 換層：踩上樓梯那一步已經按過了
+        const k = DIR[`${n.x - cur.x},${n.y - cur.y}`];
+        if (k) keys.push(k);
+        cur = n;
+      }
+      keys.push(best.face);
+      return keys;
+    },
   };
 }
 
 setupSelect();
+setupTitle();
+showTitle();
 requestAnimationFrame(frame);

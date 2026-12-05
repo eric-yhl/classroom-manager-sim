@@ -9,9 +9,29 @@
 </head>
 <body>
   <main>
-    <section id="select">
+    <section id="title" class="title-screen">
+      <h1 class="logo"><span class="logo-sub">補習班</span>教室長生存模擬器</h1>
+      <canvas id="title-art" class="title-art" width="192" height="112"></canvas>
+      <div class="title-buttons">
+        <button id="btn-continue" class="title-btn" type="button" hidden>繼續<small id="continue-info"></small></button>
+        <button id="btn-new" class="title-btn primary" type="button">新遊戲</button>
+      </div>
+      <p id="save-msg" class="save-msg" hidden></p>
+      <div class="howto">
+        <h2>操作說明</h2>
+        <ul>
+          <li><kbd>方向鍵</kbd>／<kbd>WASD</kbd> 走路，踩上樓梯換樓層</li>
+          <li><kbd>空白鍵</kbd>／<kbd>E</kbd> 跟面前的東西或人互動（「！」的地方有事要處理）</li>
+          <li><kbd>J</kbd> 事件紀錄・<kbd>M</kbd> 區管訊息・<kbd>L</kbd> 顯示標籤</li>
+          <li>撐過 20 個工作天（4 週）：達成每週目標、留住學生、招生，最後看評等。</li>
+          <li>週二、週四 19:00 要倒垃圾：收 2F 廁所和 1F 的垃圾桶，19:30 前拿到門口。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="select" hidden>
       <h1>教室長生存模擬器</h1>
-      <p>選擇你的教室長</p>
+      <p>選擇你的教室長 <button id="select-back" class="link-btn" type="button">← 回標題</button></p>
       <div class="picks">
         <button id="pick-female" class="pick" type="button">
           <canvas width="16" height="23"></canvas>
@@ -54,6 +74,12 @@
             <div class="dlg-help">↑↓ 選擇・空白鍵／Enter 確定・1–9 直接選・Esc 離開</div>
           </div>
         </div>
+        <div id="notice" class="notice" role="status" hidden><strong class="notice-title"></strong><p class="notice-text"></p></div>
+        <aside id="goals" class="goals" aria-label="本週目標">
+          <div class="goals-head"><span class="goals-title">本週目標</span><button id="inbox-btn" class="inbox-btn" type="button" title="區管訊息（M）">✉<span class="inbox-count"></span></button></div>
+          <ul class="goals-list"></ul>
+          <div id="inbox" class="inbox" hidden><ul class="inbox-list"></ul></div>
+        </aside>
         <aside id="eventlog" class="eventlog" aria-label="事件紀錄">
           <button class="log-head" type="button" title="事件紀錄（J）">事件 <span class="log-count">0</span><span class="log-caret">▾</span></button>
           <div class="log-body">
@@ -70,13 +96,27 @@
         </div>
       </div>
       <div id="final" class="modal" role="dialog" aria-modal="true" aria-labelledby="final-title" hidden>
-        <div class="panel">
-          <h2 id="final-title">20 天結束</h2>
+        <div class="panel ending">
+          <h2 id="final-title">結局</h2>
           <div id="final-body"></div>
+          <div class="ending-buttons">
+            <button id="btn-again" type="button">再玩一次</button>
+            <button id="btn-title" type="button">回標題</button>
+          </div>
         </div>
       </div>
     </section>
   </main>
+  <div id="confirm" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
+    <div class="panel confirm">
+      <h2 id="confirm-title">開新遊戲？</h2>
+      <p id="confirm-text"></p>
+      <div class="ending-buttons">
+        <button id="confirm-yes" type="button">開新遊戲</button>
+        <button id="confirm-no" type="button">取消</button>
+      </div>
+    </div>
+  </div>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>
