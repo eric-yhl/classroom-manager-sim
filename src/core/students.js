@@ -5,7 +5,7 @@ import { seats, tileAt, FLOORS } from '../data/maps.js';
 import { rand, randInt, pick, shuffle, chance } from './rng.js';
 import { createNpc, setPath, atTarget } from './npc.js';
 import { weekdayIndexOf } from './clock.js';
-import { rosterCapacity } from './teachers.js';
+import { rosterCapacity, slotCapacity } from './teachers.js';
 
 const C = CONFIG.students;
 const SLOTS = CONFIG.time.slots;
@@ -144,8 +144,9 @@ export function rebalanceSchedule(state) {
 // 今天的課：決定每位學生幾點出發（大多提早 5–15 分鐘，有些人遲到）
 export function planDay(state) {
   const wd = weekdayIndexOf(state.clock.day);
-  return state.schedule
-    .filter(e => e.weekday === wd && studentById(state, e.studentId)?.status === 'enrolled')
+  const extra = (state.week.extra ?? []).filter(e => e.weekday === wd); // 本週加課（S9、調課）
+  return [...state.schedule.filter(e => e.weekday === wd), ...extra]
+    .filter(e => studentById(state, e.studentId)?.status === 'enrolled')
     .map(e => {
       const slot = slotById(e.slot);
       const rng = state.rng.plan;
@@ -161,7 +162,7 @@ export function planDay(state) {
     .sort((a, b) => a.spawnAt - b.spawnAt);
 }
 
-const npcId = s => `s${s.studentId}-${s.slot}`;
+export const npcId = s => `s${s.studentId}-${s.slot}`;
 
 // 一堂課結束：套用這堂課累積的變化（沒發生任何問題 +2%），本週回數 +1，再檢查門檻
 export function applySessionResult(state, session) {
@@ -215,6 +216,8 @@ function leave(state, s, npc, events) {
     npc.y = spot.aisle.y;
   }
   npc.mode = 'walk';
+  npc.seatOnArrive = null; // S5 從廁所走回座位的途中下課了：直接回家
+  npc.hold = false;
   setPath(npc, { floor: 1, x: 1, y: s.entryY }); // 走到店門口（門口 E 的左欄）
   s.status = 'leaving';
 }
@@ -268,4 +271,191 @@ export function closeDay(state) {
     if (s.status !== 'cancelled') s.status = 'done';
   }
   state.npcs = state.npcs.filter(n => n.kind !== 'student');
+}
+
+// ───────── 事件用的工具 ─────────
+
+// 這位學生今天正在上的課（走進來或坐著；S5 躲廁所時仍算 seated）
+export function activeSession(state, studentId) {
+  return state.today?.sessions.find(s => s.studentId === studentId && (s.status === 'coming' || s.status === 'seated')) ?? null;
+}
+
+const clamp = v => Math.max(0, Math.min(100, v));
+
+// 滿意度變化：正在上課 → 累積到這堂課的 delta（下課時套用，§6）；不在 → 直接套用並檢查門檻。
+// 回傳實際的變化量（給跳字用）與是否在上課。
+export function addSatisfaction(state, studentId, delta) {
+  const st = studentById(state, studentId);
+  const d = Math.round(delta);
+  if (!st || st.status !== 'enrolled' || !d) return { delta: 0, inSession: false };
+  const s = activeSession(state, studentId);
+  if (s) {
+    // 累積值不超出 0–100，愛心顯示才合理
+    const now = st.satisfaction + s.delta;
+    const real = clamp(now + d) - now;
+    s.delta += real;
+    return { delta: real, inSession: true };
+  }
+  const before = st.satisfaction;
+  st.satisfaction = clamp(before + d);
+  checkThresholds(state, st);
+  return { delta: st.satisfaction - before, inSession: false };
+}
+
+// 畫面用：目前滿意度＋這堂課累積的變化
+export function projectedSatisfaction(state, st) {
+  const s = activeSession(state, st.id);
+  return clamp(st.satisfaction + (s ? s.delta : 0));
+}
+
+const allEntries = state => [...state.schedule, ...(state.week.extra ?? [])];
+
+// （星期, 時段）的人數：固定排課＋本週加課
+function loadAt(state, wd, slot) {
+  return allEntries(state).filter(e => e.weekday === wd && e.slot === slot).length;
+}
+
+function seatsUsed(state, wd, slot) {
+  return new Set(allEntries(state).filter(e => e.weekday === wd && e.slot === slot).map(e => e.seat));
+}
+
+// 那個星期的容量：今天用 slotCapacity（扣請假、加代課），其他天用班表
+function capacityAt(state, wd, slot) {
+  if (wd === weekdayIndexOf(state.clock.day)) return slotCapacity(state, state.clock.day, slot);
+  return rosterCapacity(state.teachers, state.roster[wd] ?? []);
+}
+
+// 可以把這位學生排進（星期, 時段）嗎？有容量、有空位、學生那天沒課
+function canPlace(state, wd, slot, studentId) {
+  if (loadAt(state, wd, slot) >= capacityAt(state, wd, slot)) return false;
+  if (seatsUsed(state, wd, slot).size >= CONFIG.seats) return false;
+  return !allEntries(state).some(e => e.studentId === studentId && e.weekday === wd);
+}
+
+function freeSeat(state, wd, slot, rng) {
+  const used = seatsUsed(state, wd, slot);
+  return pick(rng, seats().map(s => s.num).filter(n => !used.has(n)));
+}
+
+// 候選的（星期, 時段）：今天的課已經排好了所以跳過；本週之後的天優先，其次人數少的
+function placeCandidates(state, studentId) {
+  const today = weekdayIndexOf(state.clock.day);
+  const out = [];
+  for (let wd = 0; wd < CONFIG.time.daysPerWeek; wd++) {
+    if (wd === today) continue;
+    for (const s of SLOTS) {
+      if (canPlace(state, wd, s.id, studentId)) out.push({ wd, slot: s.id, later: wd > today ? 0 : 1, n: loadAt(state, wd, s.id) });
+    }
+  }
+  return out.sort((a, b) => a.later - b.later || a.n - b.n || a.wd - b.wd || a.slot - b.slot);
+}
+
+// 新生可以入會嗎（至少排得進 1 堂）
+export function canEnroll(state) {
+  return placeCandidates(state, -1).length > 0;
+}
+
+function newName(state, rng) {
+  const used = new Set(state.students.map(s => s.name));
+  const girls = GIRL_NAMES.filter(n => !used.has(n));
+  const boys = BOY_NAMES.filter(n => !used.has(n));
+  let gender = chance(rng, 0.5) ? 'girl' : 'boy';
+  if (gender === 'girl' && !girls.length) gender = 'boy';
+  if (gender === 'boy' && !boys.length) gender = 'girl';
+  const pool = gender === 'girl' ? girls : boys;
+  return { gender, name: pool.length ? pick(rng, pool) : `新生${state.students.length + 1}` };
+}
+
+// 新生入會（G1）：排進有容量的時段（不同天，本週之後的天優先）。排不進去回傳 null。
+export function enrollStudent(state, rng) {
+  const id = Math.max(0, ...state.students.map(s => s.id)) + 1;
+  const { gender, name } = newName(state, rng);
+  const st = {
+    id, name,
+    look: {
+      gender,
+      hair: randInt(rng, 0, HAIR_COLORS.length - 1),
+      shirt: randInt(rng, 0, SHIRT_COLORS.length - 1),
+      skin: randInt(rng, 0, SKIN_COLORS.length - 1),
+    },
+    satisfaction: CONFIG.enroll.satisfaction,
+    weeklySessions: C.weeklySessions,
+    status: 'enrolled',
+    meetingPending: false,
+    joinedDay: state.clock.day,
+  };
+  let placed = 0;
+  for (let k = 0; k < st.weeklySessions; k++) {
+    const c = placeCandidates(state, id)[0];
+    if (!c) break;
+    state.schedule.push({ studentId: id, weekday: c.wd, slot: c.slot, seat: freeSeat(state, c.wd, c.slot, rng) });
+    placed += 1;
+  }
+  if (!placed) return null;
+  state.schedule.sort(byWhen);
+  state.students.push(st);
+  (state.today.stats.enrolled ??= []).push({ studentId: id, name });
+  state.enrolledTotal = (state.enrolledTotal ?? 0) + 1;
+  return st;
+}
+
+// 這位學生還能多排一堂嗎（S9）
+export function canAddSession(state, studentId) {
+  return placeCandidates(state, studentId).length > 0;
+}
+
+// 每週堂數 +1（永久）：排進有容量的（星期, 時段）；本週之後的天優先，所以本週通常也會多上 1 堂。
+export function addWeeklySession(state, studentId, rng) {
+  const st = studentById(state, studentId);
+  if (!st || st.status !== 'enrolled') return null;
+  const c = placeCandidates(state, studentId)[0];
+  if (!c) return null;
+  st.weeklySessions += 1;
+  state.schedule.push({ studentId, weekday: c.wd, slot: c.slot, seat: freeSeat(state, c.wd, c.slot, rng) });
+  state.schedule.sort(byWhen);
+  return { weekday: c.wd, slot: c.slot, thisWeek: c.wd > weekdayIndexOf(state.clock.day) };
+}
+
+// 今天第 slot 堂的人數（還沒取消的）
+export function todayLoad(state, slot) {
+  return state.today.sessions.filter(s => s.slot === slot && s.status !== 'cancelled').length;
+}
+
+// T1 打電話給家長調課：今天還沒開始、超出容量的時段，多出來的學生改到今天其他還沒開始的時段，
+// 不行就改到本週之後有容量的那天（本週加課），再不行就取消這一堂。回傳被調動的紀錄。
+export function rescheduleOverflow(state, rng) {
+  const day = state.clock.day;
+  const wd = weekdayIndexOf(day);
+  const minute = state.clock.minute;
+  const moved = [];
+  for (const slot of SLOTS) {
+    if (minute >= slot.start) continue;
+    let over = todayLoad(state, slot.id) - slotCapacity(state, day, slot.id);
+    const list = state.today.sessions.filter(s => s.slot === slot.id && s.status === 'pending').reverse();
+    for (const s of list) {
+      if (over <= 0) break;
+      const other = SLOTS.find(o => o.id !== slot.id && minute < o.start - C.arriveEarlyMax
+        && todayLoad(state, o.id) < slotCapacity(state, day, o.id)
+        && !state.today.sessions.some(x => x.studentId === s.studentId && x.slot === o.id && x.status !== 'cancelled'));
+      if (other) {
+        const used = new Set(state.today.sessions.filter(x => x.slot === other.id && x.status !== 'cancelled').map(x => x.seat));
+        s.slot = other.id;
+        s.seat = pick(rng, seats().map(x => x.num).filter(n => !used.has(n)));
+        s.spawnAt = other.start - randInt(rng, C.arriveEarlyMin, C.arriveEarlyMax);
+        moved.push({ studentId: s.studentId, to: 'today', slot: other.id });
+      } else {
+        s.status = 'cancelled';
+        const c = placeCandidates(state, s.studentId).find(x => x.wd > wd);
+        if (c) {
+          state.week.extra.push({ studentId: s.studentId, weekday: c.wd, slot: c.slot, seat: freeSeat(state, c.wd, c.slot, rng) });
+          moved.push({ studentId: s.studentId, to: 'later', weekday: c.wd, slot: c.slot });
+        } else {
+          moved.push({ studentId: s.studentId, to: 'cancelled' });
+        }
+      }
+      over -= 1;
+    }
+  }
+  state.today.sessions.sort((a, b) => a.spawnAt - b.spawnAt);
+  return moved;
 }

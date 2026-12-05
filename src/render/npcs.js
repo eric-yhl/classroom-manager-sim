@@ -1,5 +1,6 @@
 // 學生、老師的繪製：走路的人物參與 y 排序；坐著的學生畫在座位上，頭上有 5 顆愛心。
-import { studentArt, teacherArt, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
+import { studentArt, teacherArt, visitorArt, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
+import { projectedSatisfaction } from '../core/students.js';
 import { MAP_W } from '../data/maps.js';
 import { npcDrawPos, isMoving } from '../core/npc.js';
 import { rowsCanvas } from './spriteCache.js';
@@ -30,6 +31,7 @@ function artFor(state, npc) {
     refresh(state.teachers, 'teachers');
     return teacherArt(byId.teacherMap.get(npc.ref)?.look ?? 0);
   }
+  if (npc.kind === 'visitor') return visitorArt(npc.ref, npc.variant ?? 0);
   return studentArt(studentOf(state, npc.ref).look);
 }
 
@@ -79,13 +81,14 @@ export function drawHearts(g, state, seated) {
   for (const { npc, headTop } of seated) {
     const st = studentOf(state, npc.ref);
     if (!st) continue;
+    const sat = projectedSatisfaction(state, st); // 包含這堂課累積的變化，事件的效果立刻看得到
     const cx = npc.x * T + T / 2;
     const x0 = Math.max(0, Math.min(MAP_W * T - PLAQUE_W, Math.round(cx - PLAQUE_W / 2)));
     const y0 = headTop - PLAQUE_H - 1;
     g.fillStyle = 'rgba(42, 30, 34, 0.72)';
     g.fillRect(x0, y0, PLAQUE_W, PLAQUE_H);
     for (let i = 0; i < 5; i++) {
-      const k = heartStateAt(st.satisfaction, i);
+      const k = heartStateAt(sat, i);
       g.drawImage(rowsCanvas(HEARTS[k], HEART_PALETTE), x0 + 1 + i * HEART_STEP, y0 + 1);
     }
   }

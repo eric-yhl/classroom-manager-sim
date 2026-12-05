@@ -54,10 +54,36 @@ export function rosterCapacity(teachers, ids) {
   return Math.min(CONFIG.seats, cap);
 }
 
-// 第 day 天、第 slot 堂最多幾位學生（用那一天的班表）。給之後的加課、新生入會用。
+// 第 day 天、第 slot 堂最多幾位學生（用那一天的班表）。給加課、新生入會、調課用。
+// 今天：扣掉請假的老師（T1），加上代課／教室長自己顧的加成。
 // slot 目前不影響結果（每個時段的在場老師都一樣），保留參數讓之後可以按時段調整。
 export function slotCapacity(state, day, slot) {
-  return rosterCapacity(state.teachers, state.roster[weekdayIndexOf(day)] ?? []);
+  let ids = state.roster[weekdayIndexOf(day)] ?? [];
+  const t = state.today;
+  if (t && t.day === day) {
+    ids = ids.filter(id => !(t.absent ?? []).includes(id));
+    return Math.min(CONFIG.seats, rosterCapacity(state.teachers, ids) + (t.capacityBonus ?? 0));
+  }
+  return rosterCapacity(state.teachers, ids);
+}
+
+// 今天在班（沒請假）的老師 id
+export function presentTeachers(state) {
+  const ids = state.roster[weekdayIndexOf(state.clock.day)] ?? [];
+  return ids.filter(id => !(state.today?.absent ?? []).includes(id));
+}
+
+// 老師請假（T1）：從今天還沒開始的時段的派班中拿掉，換成其他在班的老師
+export function removeFromStaff(state, teacherId, minute) {
+  const present = presentTeachers(state);
+  for (const s of SLOTS) {
+    const list = state.today.staff[s.id];
+    if (!list || !list.includes(teacherId) || minute >= s.end) continue;
+    const rest = list.filter(id => id !== teacherId);
+    const spare = present.filter(id => !rest.includes(id));
+    if (spare.length) rest.push(spare[0]);
+    state.today.staff[s.id] = rest.sort((a, b) => a - b);
+  }
 }
 
 // 今天每個有學生的時段，派幾位老師上 2F：max(2, ceil(學生數 / 4))，最多就是當天上班的人數
@@ -120,7 +146,7 @@ function goTo(state, npc, tiles) {
 
 export function updateTeachers(state, minute, dm) {
   for (const npc of state.npcs) {
-    if (npc.kind !== 'teacher') continue;
+    if (npc.kind !== 'teacher' || npc.hold) continue; // hold：事件正在控制這位老師（T4 偷溜、T1 回家）
     const want = wantsUpstairs(state.today.staff, npc.ref, minute) ? 'floor2' : 'rest';
     if (npc.goal !== want) {
       npc.goal = want;

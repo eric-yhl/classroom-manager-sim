@@ -47,5 +47,50 @@ export const CONFIG = {
     tilesPerGameMinute: 1.5,
     wanderPauseMin: 3, // 在 2F 走道停留 3–8 分鐘再換位置
     wanderPauseMax: 8,
+    maxCount: 9, // T3 錄取新老師之後最多幾位
+  },
+
+  // 事件引擎（§7）
+  events: {
+    checkEveryMinutes: 5, // 每 5 遊戲分鐘檢查一次觸發／逾時（期限也都對齊這個間隔）
+    maxActive: 3, // 同時最多幾個「事件」（系統任務另計）
+    minGapMinutes: 15, // 兩次觸發至少間隔
+    nearbyRadius: 2, // nearbySatisfaction：座位 2 格內（切比雪夫距離）
+    historySize: 12,
+    interviewCap: 0.95, // 擲骰成功率上限
+    uncoveredPenalty: -8, // 時段開始時超出容量（老師不夠），多出來的學生這堂 −8%
+    rescheduleCost: -2, // 被調課的學生 −2%
+  },
+
+  // 家長面談（§6）
+  meetings: {
+    bookFrom: hm(14), // 可以約的時間：14:00–16:30
+    bookTo: hm(16, 30),
+    bookLeadMinutes: 30, // 約今天：至少 30 分鐘後
+    tomorrowMinute: hm(14, 30),
+    callTimeoutToDayEnd: true, // 打電話任務的期限：當天 22:00
+    callTimeoutPenalty: -3,
+    interviewTimeout: 40, // 家長出發後 40 分鐘內要到面談桌
+    missPenalty: -5,
+    successGain: 15,
+  },
+
+  // A1 訪查（§7.2）
+  inspection: {
+    minute: hm(15),
+    trashFrom: hm(19), // 「垃圾」旗標：訪查前一天 19:00 之後兩個垃圾桶都清空過
+    passScore: 3, // 三項都過才算通過（陪同說明可以抵一項）
+    passGain: 3, // 通過：全體在籍學生 +3%
+    failLoss: -5, // 沒過：全體 −5%
+  },
+
+  // 臨時 NPC（家長、路人、應徵者、訪查員）
+  visitors: {
+    tilesPerGameMinute: 2,
+  },
+
+  enroll: {
+    satisfaction: 75, // 新生的初始滿意度
   },
 };
+export { hm };

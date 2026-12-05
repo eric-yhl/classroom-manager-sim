@@ -196,3 +196,57 @@ export function heartStateAt(satisfaction, i) {
 export function heartStates(satisfaction) {
   return [0, 1, 2, 3, 4].map(i => heartStateAt(satisfaction, i));
 }
+
+// ───────── 臨時 NPC（大人，16×23）：家長、路人、應徵者、訪查員 ─────────
+// 每種有幾個配色變化（variant），同一組只產生一次
+export const VISITOR_LOOKS = {
+  parent: [
+    { hair: '#3d2a22', shirt: '#c98a5a', tie: '#c98a5a', pants: '#3f4a66', long: true, skirt: true },
+    { hair: '#1f2a3d', shirt: '#6a8caf', tie: '#6a8caf', pants: '#2d2a33', glasses: true },
+    { hair: '#5a3a26', shirt: '#d96f8a', tie: '#ffffff', pants: '#4a3a5a', long: true },
+    { hair: '#2b2230', shirt: '#7a9a5a', tie: '#7a9a5a', pants: '#3a3a3a' },
+  ],
+  passerby: [
+    { hair: '#2b2230', shirt: '#e8c25a', tie: '#e8c25a', pants: '#4a5a7a' },
+    { hair: '#7a4a2a', shirt: '#5ab0c8', tie: '#5ab0c8', pants: '#5a4a3a', long: true },
+    { hair: '#1f2a3d', shirt: '#b0b0b0', tie: '#b0b0b0', pants: '#2d2a33', glasses: true },
+    { hair: '#3d2a22', shirt: '#e07a5a', tie: '#e07a5a', pants: '#3f4a66', long: true, skirt: true },
+  ],
+  applicant: [
+    { hair: '#2b2230', shirt: '#2f3a5a', tie: '#e0604f', pants: '#2f3a5a', glasses: true },
+    { hair: '#3d2a22', shirt: '#3a3a44', tie: '#ffffff', pants: '#3a3a44', long: true, skirt: true },
+    { hair: '#5a3a26', shirt: '#2f4a3a', tie: '#f2c14e', pants: '#2f4a3a' },
+    { hair: '#1f2a3d', shirt: '#4a3a5a', tie: '#ff8fb1', pants: '#4a3a5a', long: true },
+  ],
+  inspector: [
+    { hair: '#4a4a4a', shirt: '#22262e', tie: '#c0392b', pants: '#22262e', glasses: true, clipboard: true },
+  ],
+};
+
+const visitorCache = new Map();
+
+export function visitorArt(look, variant = 0) {
+  const list = VISITOR_LOOKS[look] ?? VISITOR_LOOKS.passerby;
+  const key = `${look}|${variant % list.length}`;
+  let art = visitorCache.get(key);
+  if (art) return art;
+  const L = list[variant % list.length];
+  const front = adultRows(L);
+  if (L.clipboard) {
+    // 訪查員拿著資料夾（右手邊）
+    for (const [y, row] of [[14, 'oddddo'], [15, 'odwwdo'], [16, 'odwwdo'], [17, 'oddddo']]) {
+      front[y] = front[y].slice(0, 10) + row;
+    }
+  }
+  const back = front.map((r, y) => (y >= 5 && y <= (L.long ? 14 : 10) ? r.replace(/[sembgw]/g, 'h') : r));
+  art = {
+    front,
+    back,
+    palette: {
+      o: OUTLINE, h: L.hair, H: shade(L.hair, 1.8), s: '#f6d2b8', e: '#2d2a33', m: '#c9605a', b: '#f6a5a0',
+      g: '#2d2a33', w: '#ffffff', c: L.shirt, C: shade(L.shirt, 0.8), T: L.tie, p: L.pants, k: '#2d2a33', d: '#8a5a3a',
+    },
+  };
+  visitorCache.set(key, art);
+  return art;
+}

@@ -24,7 +24,7 @@ test('createGame builds a plain serializable state', () => {
   assert.equal(g.students.length, 20);
   assert.equal(g.teachers.length, 7);
   assert.equal(enrolledCount(g), 20);
-  assert.deepEqual(g.player, { ...START, facing: 'down' });
+  assert.deepEqual(g.player, { ...START, facing: 'down', busyUntil: null, busyFrom: null, busyLabel: null });
   assert.equal(clockInfo(g.clock).day, 1);
 });
 
@@ -69,7 +69,7 @@ test('advanceDay starts the next day at 14:00 with the player back at the counte
   const i = clockInfo(g.clock);
   assert.equal(i.day, 2);
   assert.equal(i.minuteOfDay, 840);
-  assert.deepEqual(g.player, { ...START, facing: 'down' });
+  assert.deepEqual(g.player, { ...START, facing: 'down', busyUntil: null, busyFrom: null, busyLabel: null });
   assert.equal(g.today.day, 2);
   assert.ok(g.npcs.every(n => n.kind === 'teacher'));
   assert.equal(g.npcs.length, g.roster[1].length);

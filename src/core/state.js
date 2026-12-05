@@ -7,13 +7,15 @@ import { createClock, advanceMinutes, gameMinutesFor, nextDay, isLastDay, weekOf
 import { stepNpc, retryPath } from './npc.js';
 import { createStudents, buildSchedule, rebalanceSchedule, planDay, updateStudents, closeDay } from './students.js';
 import { createTeachers, buildRoster, planStaff, spawnTeachers, updateTeachers } from './teachers.js';
+import { createEventState, tickEvents, endDayEvents } from './eventEngine.js';
+import { updateVisitors } from './visitors.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
 function emptyStats() {
-  return { attended: 0, changes: [], withdrawals: [], meetings: [] };
+  return { attended: 0, changes: [], withdrawals: [], meetings: [], enrolled: [] };
 }
 
 // 亂數分成兩條：
@@ -38,8 +40,15 @@ export function createGame({ managerId, seed = 1 }) {
     teachers,
     roster,
     schedule,
-    week: { number: 1, sessionsAttended: 0 },
+    week: newWeek(1),
     tasks: [],
+    events: createEventState(),
+    appointments: [], // 約好的家長面談 { id, studentId, taskId, day, minute, status }
+    inspection: null, // A1：{ day, minute, flags { poster, trash, toilet }, status }
+    inspections: [], // 訪查結果（Phase D 計分用）
+    flags: {},
+    enrolledTotal: 0, // 整局新入會人數
+    interviewsTotal: 0,
     npcs: [],
     today: null,
     finished: false,
@@ -48,42 +57,72 @@ export function createGame({ managerId, seed = 1 }) {
   return state;
 }
 
+// 本週：回數、面談數（§6）、本週加課（S9、T1 調課）
+function newWeek(number) {
+  return { number, sessionsAttended: 0, interviewsDone: 0, extra: [] };
+}
+
 // 每天 14:00：（週一換新班表、本週回數歸零）排今天的課、老師到休息區、教室長回到櫃台
 export function startDay(state) {
   const day = state.clock.day;
   state.rng.plan = createRng(deriveSeed(state.seed, 'day', day));
   if (weekdayIndexOf(day) === 0 && day > 1) {
-    state.week = { number: weekOf(day), sessionsAttended: 0 };
+    state.week = newWeek(weekOf(day));
     state.roster = buildRoster(createRng(deriveSeed(state.seed, 'roster', weekOf(day))), state.teachers);
     rebalanceSchedule(state); // 新班表的容量可能變小
   }
   const sessions = planDay(state);
-  state.today = { day, sessions, staff: {}, stats: emptyStats(), ended: false };
+  state.today = {
+    day, sessions, staff: {}, stats: emptyStats(), ended: false,
+    absent: [], capacityBonus: 0, flags: {}, uncovered: {}, // T1 請假、代課、A3 影印機壞了…
+  };
   state.today.staff = planStaff(state, sessions);
   state.npcs = spawnTeachers(state);
-  state.player = { ...START, facing: 'down' };
+  state.player = newPlayer();
+}
+
+// busyUntil：選項的 costMinutes，教室長在原地處理到這個遊戲分鐘（§3），期間不能移動，時鐘照走
+function newPlayer() {
+  return { ...START, facing: 'down', busyUntil: null, busyFrom: null, busyLabel: null };
 }
 
 function npcSpeed(npc) {
-  return npc.kind === 'teacher' ? CONFIG.teachers.tilesPerGameMinute : CONFIG.students.tilesPerGameMinute;
+  if (npc.kind === 'teacher') return CONFIG.teachers.tilesPerGameMinute;
+  if (npc.kind === 'visitor') return CONFIG.visitors.tilesPerGameMinute;
+  return CONFIG.students.tilesPerGameMinute;
 }
 
-// 推進遊戲：時鐘 → NPC 走路 → 學生／老師依時間表行動。回傳事件給畫面（跳字、結算畫面）。
-// dt 換算成遊戲分鐘後切成最多 MAX_SUBSTEP_MINUTES 的小步。
+const CHECK = CONFIG.events.checkEveryMinutes;
+
+// 推進遊戲：時鐘 → NPC 走路 → 學生／老師依時間表行動 → （檢查點上）事件。回傳事件給畫面（跳字、結算畫面）。
+// dt 換算成遊戲分鐘後切成最多 MAX_SUBSTEP_MINUTES 的小步，而且小步不會跨過事件檢查點（每 5 遊戲分鐘），
+// 所以事件的觸發、逾時永遠發生在同一個遊戲時間，跟畫面更新頻率無關。
+// opts.onCheckpoint(state, minute)：測試用，在每個檢查點之後呼叫（機器人在決定性的時間點做選擇）。
 export function stepGame(state, dtMs, opts = {}) {
+  return advanceGame(state, gameMinutesFor(dtMs, opts), opts);
+}
+
+export function advanceGame(state, minutes, opts = {}) {
   const events = [];
-  let remaining = gameMinutesFor(dtMs, opts);
+  let remaining = minutes;
   while (remaining > 1e-9 && !state.finished && !state.clock.ended) {
-    const m = Math.min(MAX_SUBSTEP_MINUTES, remaining);
+    const now = state.clock.minute;
+    const nextCheck = Math.floor(now / CHECK + 1e-9) * CHECK + CHECK;
+    let m = Math.min(MAX_SUBSTEP_MINUTES, remaining, nextCheck - now);
+    // 浮點誤差：剩一點點就直接對齊檢查點
+    const atCheck = Math.abs(now + m - nextCheck) < 1e-6;
+    if (atCheck) m = nextCheck - now;
     remaining -= m;
-    subStep(state, m, events);
+    subStep(state, m, events, atCheck ? nextCheck : null);
+    if (atCheck && opts.onCheckpoint && !state.clock.ended) events.push(...(opts.onCheckpoint(state, nextCheck) ?? []));
   }
   return events;
 }
 
-function subStep(state, minutes, events) {
+function subStep(state, minutes, events, checkpoint) {
   const prev = state.clock.minute;
   events.push(...advanceMinutes(state.clock, minutes));
+  if (checkpoint !== null) state.clock.minute = checkpoint; // 對齊（避免 1004.9999999）
   const dm = state.clock.minute - prev;
   for (const n of state.npcs) {
     if (n.stuck) {
@@ -97,7 +136,10 @@ function subStep(state, minutes, events) {
   }
   events.push(...updateStudents(state, state.clock.minute));
   updateTeachers(state, state.clock.minute, dm);
+  updateVisitors(state);
+  if (checkpoint !== null) events.push(...tickEvents(state, checkpoint));
   if (state.clock.ended) {
+    endDayEvents(state);
     closeDay(state);
     state.npcs = [];
     state.today.ended = true;
