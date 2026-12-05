@@ -22,3 +22,46 @@ test('never returns less than 1', () => {
 test('logical size of zero does not explode', () => {
   assert.equal(computeScale(1000, 1000, 0, 0), 1);
 });
+
+import { computeLayout } from '../src/core/viewport.js';
+
+const L = (o) => computeLayout({ boxLeft: 0, boxTop: 0, dpr: 1, logicalW: 288, logicalH: 216, ...o });
+
+test('layout fills the measured stage box with the biggest integer device scale', () => {
+  const r = L({ boxW: 1256, boxH: 720 });
+  assert.equal(r.pixelScale, 3);
+  assert.equal(r.canvasW, 864);
+  assert.equal(r.canvasH, 648);
+  assert.equal(r.cssW, 864);
+  assert.equal(r.cssH, 648);
+  assert.equal(r.left, (1256 - 864) / 2);
+  assert.equal(r.top, 36);
+});
+
+test('at DPR 1.5 the scale is computed in device pixels and css size is divided back', () => {
+  const r = L({ boxW: 1000, boxH: 700, dpr: 1.5 });
+  // 1500x1050 device px → scale 4 (1152x864)
+  assert.equal(r.pixelScale, 4);
+  assert.equal(r.cssScale, 4 / 1.5);
+  assert.equal(r.canvasW, 1152);
+  assert.equal(r.cssW, 1152 / 1.5);
+});
+
+test('canvas position is snapped to whole device pixels', () => {
+  for (const dpr of [1, 1.25, 1.5, 1.75, 2]) {
+    for (const boxLeft of [0, 12, 12.4, 7.3]) {
+      const r = L({ boxW: 1001.3, boxH: 703.7, dpr, boxLeft, boxTop: 51.15 });
+      const ax = (boxLeft + r.left) * dpr;
+      const ay = (51.15 + r.top) * dpr;
+      assert.ok(Math.abs(ax - Math.round(ax)) < 1e-6, `x dpr ${dpr} left ${boxLeft}: ${ax}`);
+      assert.ok(Math.abs(ay - Math.round(ay)) < 1e-6, `y dpr ${dpr}: ${ay}`);
+    }
+  }
+});
+
+test('a box smaller than the map keeps scale 1 and pins the canvas to the top-left', () => {
+  const r = L({ boxW: 100, boxH: 100 });
+  assert.equal(r.pixelScale, 1);
+  assert.equal(r.left, 0);
+  assert.equal(r.top, 0);
+});

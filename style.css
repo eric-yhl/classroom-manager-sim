@@ -17,16 +17,18 @@ canvas { image-rendering: pixelated; }
 .pick li.flaw { color: #ff9a9a; }
 
 /* 遊戲畫面：佔滿整個視窗，畫布大小由 main.js 以整數倍計算 */
-#play { position: fixed; inset: 0; padding: 12px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 8px; }
+#play { position: fixed; inset: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 #play[hidden] { display: none; }
-.bar { display: flex; align-items: center; gap: 16px; max-width: 100%; }
+.bar { display: flex; align-items: center; gap: 16px; width: 100%; max-width: 1180px; margin: 0 auto;
+  flex-wrap: wrap; }
 #floor-label { font-weight: bold; font-size: 20px; }
 .hint { opacity: .7; font-size: 14px; flex: 1; }
 #labels-btn { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
   border: 2px solid #5a5468; border-radius: 6px; padding: 2px 12px; cursor: pointer; }
 #labels-btn[aria-pressed="true"] { border-color: var(--accent); background: #5a3a4e; }
-.stage { position: relative; }
+/* 舞台佔滿剩下的空間；畫面（.screen）的大小與位置由 main.js 的 computeLayout 決定 */
+.stage { position: relative; flex: 1; min-height: 0; }
+.screen { position: absolute; left: 0; top: 0; }
 #game { display: block; border-radius: 6px; }
 #labels { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .lbl { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 13px; line-height: 1;

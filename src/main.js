@@ -2,7 +2,7 @@ import { MANAGERS } from './data/characters.js';
 import { START, MAP_W, MAP_H } from './data/maps.js';
 import { CONFIG } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
-import { computeScale } from './core/viewport.js';
+import { computeLayout } from './core/viewport.js';
 import { floorLabels, labelAt } from './core/labels.js';
 import { createInput } from './input.js';
 import { drawSprite } from './render/sprites.js';
@@ -15,12 +15,11 @@ import { createLabelLayer } from './render/labels.js';
 const TOP_MARGIN = 8;
 const LOGICAL_W = MAP_W * TILE_PX;
 const LOGICAL_H = MAP_H * TILE_PX + TOP_MARGIN;
-const PAGE_PAD = 12;
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const stageEl = document.querySelector('.stage');
-const barEl = document.querySelector('#play .bar');
+const screenEl = document.querySelector('.screen');
 const labelsBtn = document.getElementById('labels-btn');
 const labelLayer = createLabelLayer(document.getElementById('labels'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
 
@@ -34,22 +33,33 @@ const toastEl = document.getElementById('toast');
 let lastFloorText = '';
 let lastToastText = null;
 
-// 以裝置像素計算最大整數倍；畫布本身就用這個解析度，像素永遠對齊、銳利
+// 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
 function layout() {
-  const dpr = window.devicePixelRatio || 1;
-  const availW = window.innerWidth - PAGE_PAD * 2;
-  const availH = window.innerHeight - PAGE_PAD * 2 - barEl.offsetHeight - 8;
-  pixelScale = computeScale(Math.floor(availW * dpr), Math.floor(availH * dpr), LOGICAL_W, LOGICAL_H);
-  cssScale = pixelScale / dpr;
-  canvas.width = LOGICAL_W * pixelScale;
-  canvas.height = LOGICAL_H * pixelScale;
-  const w = `${LOGICAL_W * cssScale}px`;
-  canvas.style.width = w;
-  canvas.style.height = `${LOGICAL_H * cssScale}px`;
-  stageEl.style.width = w;
-  barEl.style.width = w;
+  if (!game) return;
+  const box = stageEl.getBoundingClientRect();
+  const r = computeLayout({
+    boxW: box.width, boxH: box.height, boxLeft: box.left, boxTop: box.top,
+    dpr: window.devicePixelRatio || 1, logicalW: LOGICAL_W, logicalH: LOGICAL_H,
+  });
+  pixelScale = r.pixelScale;
+  cssScale = r.cssScale;
+  if (canvas.width !== r.canvasW) canvas.width = r.canvasW;
+  if (canvas.height !== r.canvasH) canvas.height = r.canvasH;
+  canvas.style.width = `${r.cssW}px`;
+  canvas.style.height = `${r.cssH}px`;
+  screenEl.style.width = `${r.cssW}px`;
+  screenEl.style.height = `${r.cssH}px`;
+  screenEl.style.left = `${r.left}px`;
+  screenEl.style.top = `${r.top}px`;
 }
-window.addEventListener('resize', () => { if (game) layout(); });
+new ResizeObserver(layout).observe(stageEl);
+window.addEventListener('resize', layout);
+// 縮放瀏覽器或把視窗拖到另一個螢幕時 devicePixelRatio 會變
+function watchDpr() {
+  const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  mq.addEventListener('change', () => { layout(); watchDpr(); }, { once: true });
+}
+watchDpr();
 
 function setupSelect() {
   for (const [id, m] of Object.entries(MANAGERS)) {
