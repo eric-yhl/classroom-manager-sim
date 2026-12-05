@@ -12,7 +12,8 @@ function snap(origin, offset, dpr) {
 
 // 純函式：依舞台（.stage）實際的大小與位置，算出畫布的解析度、CSS 大小與位置。
 // box*：舞台在頁面上的 CSS px；dpr：devicePixelRatio；logical*：遊戲的邏輯解析度。
-export function computeLayout({ boxW, boxH, boxLeft = 0, boxTop = 0, dpr = 1, logicalW, logicalH }) {
+// valign：'center'（預設）或 'top'（小標籤模式：地圖靠上，下面空出來放提示）。
+export function computeLayout({ boxW, boxH, boxLeft = 0, boxTop = 0, dpr = 1, logicalW, logicalH, valign = 'center' }) {
   const d = dpr > 0 && Number.isFinite(dpr) ? dpr : 1;
   const pixelScale = computeScale(Math.floor(boxW * d), Math.floor(boxH * d), logicalW, logicalH);
   const canvasW = logicalW * pixelScale;
@@ -20,7 +21,7 @@ export function computeLayout({ boxW, boxH, boxLeft = 0, boxTop = 0, dpr = 1, lo
   const cssW = canvasW / d;
   const cssH = canvasH / d;
   let left = snap(boxLeft, Math.max(0, (boxW - cssW) / 2), d);
-  let top = snap(boxTop, Math.max(0, (boxH - cssH) / 2), d);
+  let top = snap(boxTop, valign === 'top' ? 0 : Math.max(0, (boxH - cssH) / 2), d);
   if (left < 0) left += 1 / d;
   if (top < 0) top += 1 / d;
   return { pixelScale, cssScale: pixelScale / d, canvasW, canvasH, cssW, cssH, left, top };

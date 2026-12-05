@@ -85,7 +85,7 @@ let state = null;   // 遊戲狀態（可序列化，core/state.js）
 let manager = null; // 角色資料（含像素圖），不存進狀態
 // 只跟畫面有關、不存檔的東西：玩家走路補間、提示、對話框
 const ui = {
-  anim: null, toast: null, toasts: [], stairLock: null, modal: null, lastNow: null,
+  anim: null, toast: null, toasts: [], tips: [], stairLock: null, modal: null, lastNow: null,
   dialog: null, // { type: 'event', instId } | { type: 'phone' } | { type: 'students' }
   debugQueue: [...DEBUG_EVENTS],
   speed: SPEED, // 除錯時可以用 __game.setSpeed 改
@@ -127,8 +127,13 @@ function toggleInbox() {
 }
 // ───────── 操作說明（H 或上方列的「？」）：暫停中的說明視窗 ─────────
 const helpEl = document.getElementById('help');
+// 對話框開著時不能開（說明會暫停時鐘，對話框不可以有暫停）。忙碌中（頭上的進度條）可以開：整個遊戲一起停，沒有可以偷看的選項。
 function openHelp() {
   if (!state || ui.modal) return;
+  if (dialog.open) {
+    toast('先處理對話框（Esc 離開），再按 H 看說明。', 1800, { now: true });
+    return;
+  }
   ui.modal = 'help';
   helpEl.hidden = false;
   dismissNotice();
@@ -170,7 +175,7 @@ function tutorialTick() {
   for (const [i, t] of TUTORIAL.entries()) {
     if (state.clock.minute >= t.minute && !ui.tutorialShown.has(i)) {
       ui.tutorialShown.add(i);
-      if (state.clock.minute < t.minute + 30) toast(`💡 ${t.text}`, 5200);
+      if (state.clock.minute < t.minute + 30) toast(`💡 ${t.text}`, 5200, { tip: true });
     }
   }
 }
@@ -216,6 +221,7 @@ function updateNotice(now) {
 // - 沒有空間 → 縮成上方資訊列裡的小標籤（compact）；訊息匣、事件紀錄是點開才出現的下拉，走路就收起來
 let compact = null;
 const SIDE_MIN = 176;
+const TOAST_STRIP = 64; // 小標籤模式：地圖下面留給提示的高度（兩行）
 function setCompact(v) {
   if (compact === v) return;
   compact = v;
@@ -255,10 +261,13 @@ function layout(depth = 0) {
     setCompact(wantCompact);
     if (depth < 2) { layout(depth + 1); return; }
   }
-  const r = computeLayout({
-    boxW: box.width, boxH: box.height, boxLeft: box.left, boxTop: box.top,
-    dpr: window.devicePixelRatio || 1, logicalW: LOGICAL_W, logicalH: LOGICAL_H,
+  const at = boxH => computeLayout({
+    boxW: box.width, boxH, boxLeft: box.left, boxTop: box.top,
+    dpr: window.devicePixelRatio || 1, logicalW: LOGICAL_W, logicalH: LOGICAL_H, valign: compact ? 'top' : 'center',
   });
+  let r = at(box.height);
+  // 小標籤模式：地圖靠上，下面至少留 TOAST_STRIP 給提示（提示不能蓋住地圖）；不夠就把地圖縮一級
+  if (compact && box.height - r.cssH < TOAST_STRIP) r = at(Math.max(0, box.height - TOAST_STRIP));
   pixelScale = r.pixelScale;
   cssScale = r.cssScale;
   if (screenSize.w !== r.cssW || screenSize.h !== r.cssH) screenSize = { w: r.cssW, h: r.cssH };
@@ -270,7 +279,15 @@ function layout(depth = 0) {
   screenEl.style.height = `${r.cssH}px`;
   screenEl.style.left = `${r.left}px`;
   screenEl.style.top = `${r.top}px`;
-  if (compact) return;
+  toastEl.classList.toggle('strip', compact);
+  toastEl.classList.toggle('side', !compact);
+  if (compact) {
+    toastEl.style.left = `${r.left + r.cssW / 2}px`;
+    toastEl.style.top = `${r.top + r.cssH + 6}px`;
+    toastEl.style.bottom = '';
+    toastEl.style.maxWidth = `${Math.max(200, Math.min(box.width - 8, r.cssW))}px`;
+    return;
+  }
   // 地圖右邊一欄：目標 → 通知（暫時蓋住事件紀錄）→ 事件紀錄
   const space = box.width - (r.left + r.cssW) - 16;
   const colW = Math.min(240, space);
@@ -285,6 +302,11 @@ function layout(depth = 0) {
   logEl.style.width = `${colW}px`;
   logEl.style.left = colLeft;
   logEl.style.top = below;
+  // 提示：右邊一欄的最下面（跟地圖底部對齊），往上長
+  toastEl.style.left = colLeft;
+  toastEl.style.top = 'auto';
+  toastEl.style.bottom = `${Math.max(0, box.height - (r.top + r.cssH))}px`;
+  toastEl.style.maxWidth = `${colW}px`;
 }
 new ResizeObserver(() => layout()).observe(stageEl);
 new ResizeObserver(() => layout()).observe(goalsEl); // 目標欄高度變了（訊息匣打開）→ 事件紀錄跟著往下
@@ -408,6 +430,7 @@ function beginPlay(s) {
   hud.reset();
   Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
   ui.toasts.length = 0;
+  ui.tips.length = 0;
   ui.noticeQueue.length = 0;
   noticeEl.hidden = true;
   floaters.clear();
@@ -453,6 +476,7 @@ function continueDay() {
   ui.stairLock = null;
   ui.toast = null;
   ui.toasts.length = 0;
+  ui.tips.length = 0;
   floaters.clear();
   // 提示要在清掉之後才排進去
   if (!saved.ok && !ui.saveWarned) {
@@ -500,11 +524,28 @@ input.onInteract(() => {
 });
 
 // ───────── 提示（排隊顯示） ─────────
-function toast(text, ms = 2200) {
+// 一般提示排隊（最多 4 個，滿了丟掉最舊的，不會蓋掉正在顯示的）。
+// tip：第一天的教學提示，自己一個佇列、不會被丟掉；一般提示進來時，正在顯示的教學提示先讓位，之後重新顯示。
+// now：按鍵的回應（例如「先處理對話框」），馬上顯示，正在顯示的提示排回佇列最前面。
+function toast(text, ms = 2200, { tip = false, now: urgent = false } = {}) {
   if (!text) return;
   const now = performance.now();
-  if (ui.toast && now < ui.toast.until && ui.toasts.length < 4) ui.toasts.push({ text, ms, at: now });
-  else ui.toast = { text, until: now + ms };
+  const showing = ui.toast && now < ui.toast.until;
+  if (tip) {
+    if (showing) ui.tips.push({ text, ms });
+    else ui.toast = { text, until: now + ms, ms, tip: true };
+    return;
+  }
+  if (showing && ui.toast.tip) {
+    ui.tips.unshift({ text: ui.toast.text, ms: ui.toast.ms });
+    ui.toast = { text, until: now + ms };
+  } else if (showing && urgent) {
+    ui.toasts.unshift({ text: ui.toast.text, ms: Math.max(800, ui.toast.until - now), at: now });
+    ui.toast = { text, until: now + ms };
+  } else if (showing) {
+    if (ui.toasts.length >= 4) ui.toasts.shift();
+    ui.toasts.push({ text, ms, at: now });
+  } else ui.toast = { text, until: now + ms };
 }
 
 // ───────── 對話框（不暫停時鐘） ─────────
@@ -731,7 +772,7 @@ function handleEvents(events) {
     } else if (e.type === 'eventSpawned' && e.kind === 'event' && state.clock.day === 1 && !ui.tutorialFirstEvent) {
       ui.tutorialFirstEvent = true;
       toast(`！ ${e.title}`, 2000);
-      toast(`💡 ${TUTORIAL_FIRST_EVENT}`, 5200);
+      toast(`💡 ${TUTORIAL_FIRST_EVENT}`, 5200, { tip: true });
     } else if (e.type === 'eventSpawned' && e.kind === 'event') {
       toast(`！ ${e.title}`, 2000);
     } else if (e.type === 'enrolled') {
@@ -891,8 +932,10 @@ function render(now) {
     while (ui.toasts.length > 1 && now - ui.toasts[0].at > 6000) ui.toasts.shift(); // 排太久的舊提示就跳過
     const t = ui.toasts.shift();
     ui.toast = { text: t.text, until: now + t.ms };
+  } else if ((!ui.toast || now >= ui.toast.until) && ui.tips.length) {
+    const t = ui.tips.shift();
+    ui.toast = { text: t.text, until: now + t.ms, ms: t.ms, tip: true };
   }
-  toastEl.classList.toggle('above-dialog', dialog.open);
   const toastText = ui.toast && now < ui.toast.until ? ui.toast.text : null;
   if (toastText !== lastToastText) {
     if (toastText === null) {

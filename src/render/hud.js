@@ -201,6 +201,12 @@ export function createHud(doc = document) {
         last.offShown = !!off;
         fields.offfloor.hidden = !off;
       }
+      // 只有全館事件的提示可以點（點了開對話框）；「⬆ 2F 有事件」只是提示，不顯示手指游標
+      if (last.offClickable !== !!global) {
+        last.offClickable = !!global;
+        fields.offfloor.classList.toggle('clickable', !!global);
+        fields.offfloor.title = global ? '點這裡處理全館事件' : '';
+      }
       updateGoals(state);
     },
 

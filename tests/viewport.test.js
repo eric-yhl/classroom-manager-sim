@@ -65,3 +65,12 @@ test('a box smaller than the map keeps scale 1 and pins the canvas to the top-le
   assert.equal(r.left, 0);
   assert.equal(r.top, 0);
 });
+
+test('computeLayout valign "top": the map sits at the top of the stage (the strip below is for toasts in chip mode)', () => {
+  const c = L({ boxW: 800, boxH: 700 });
+  const t = L({ boxW: 800, boxH: 700, valign: 'top' });
+  assert.equal(t.pixelScale, c.pixelScale);
+  assert.equal(t.left, c.left);
+  assert.ok(c.top > 0);
+  assert.equal(t.top, 0);
+});
