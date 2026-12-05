@@ -51,7 +51,9 @@ function candidateSpots(g, inst) {
   if (loc.kind === 'global') return [{ ...p }];
   if (loc.kind === 'floor') return p.floor === loc.floor ? [{ ...p }] : [{ floor: loc.floor, ...ARRIVAL[loc.floor], facing: 'down' }];
   if (loc.floor == null) return [];
-  const targets = loc.kind === 'npc' ? [{ floor: loc.floor, x: loc.npc.x, y: loc.npc.y }] : loc.tiles;
+  // 對方還在走過來：走到他要去的地方等（看得出來他要去哪）
+  const dest = loc.kind === 'npc' && EE.waitingForVisitor(g, inst) && loc.npc.target ? loc.npc.target : null;
+  const targets = loc.kind === 'npc' ? [dest ?? { floor: loc.floor, x: loc.npc.x, y: loc.npc.y }] : loc.tiles;
   const out = [];
   for (const t of targets) {
     for (const f of FACINGS) {
@@ -61,6 +63,7 @@ function candidateSpots(g, inst) {
     }
     if (isWalkable(t.floor, t.x, t.y)) out.push({ floor: t.floor, x: t.x, y: t.y, facing: 'down' });
   }
+  if (dest) return out.filter(s => { const f = facingTile(s); return (f.x === dest.x && f.y === dest.y && s.floor === dest.floor) || (s.x === dest.x && s.y === dest.y && s.floor === dest.floor); });
   return out.filter(s => EE.playerMatches(g, inst, s, { includeWaiting: true }));
 }
 
@@ -215,30 +218,47 @@ export function playGame({ seed, managerId, profile = 'average', maxDays = T.tot
     }
     return finishStats(g, stats);
   }
-  const REACT = prof.react / SEC_PER_MIN;
-  const READ = prof.read / SEC_PER_MIN;
-  const speed = CONFIG.walkTilesPerSecond * SEC_PER_MIN * (MANAGERS[managerId].traits.speedMult ?? 1);
-  const legMinutes = REACT + READ + 22 / speed; // 一段路：反應＋閱讀＋平均 22 格
-  let plan = null;
-  let last = null;
+  const agent = createAgent(g, prof, { stats });
   while (!g.finished && stats.days < maxDays) {
     while (!g.clock.ended && !g.finished) {
       S.advanceGame(g, DT);
       if (g.clock.ended || g.finished) break;
+      agent.tick();
+    }
+    collectDay(g, stats);
+    onDay?.(g, stats);
+    if (g.finished) break;
+    S.advanceDay(g);
+    agent.reset();
+  }
+  return finishStats(g, stats);
+}
+
+// 一位玩家：每 DT 遊戲分鐘呼叫一次 tick()（advanceGame 之後）。
+// opts.book：面談數落後時主動約；opts.policy：'ev'（期望值）或 'first'（第一個不賭的選項＝最完整的處理）；
+// opts.only：只處理這個實例（solo）
+export function createAgent(g, prof, { stats = { handled: 0, booked: 0 }, book = true, policy = 'ev', only = null } = {}) {
+  const REACT = prof.react / SEC_PER_MIN;
+  const READ = prof.read / SEC_PER_MIN;
+  const speed = CONFIG.walkTilesPerSecond * SEC_PER_MIN * (MANAGERS[g.managerId].traits.speedMult ?? 1);
+  const legMinutes = REACT + READ + 22 / speed; // 一段路：反應＋閱讀＋平均 22 格
+  let plan = null;
+  let last = null;
+  return {
+    reset() { plan = null; last = null; },
+    tick() {
       const now = EE.nowAbs(g);
       if (MV.rantPrompt(g) && !EE.isBusy(g)) MV.answerRant(g, 'listen');
-      if (EE.isBusy(g)) continue;
-      if (plan) {
-        if (plan.type === 'event') {
-          const inst = g.events.active.find(i => i.id === plan.instId);
-          if (!inst || inst.step !== plan.step) plan = null;
-        }
+      if (EE.isBusy(g)) return;
+      if (plan?.type === 'event') {
+        const inst = g.events.active.find(i => i.id === plan.instId);
+        if (!inst || inst.step !== plan.step) plan = null;
       }
       if (!plan) {
-        plan = makePlan(g, { REACT, READ, speed, last, legMinutes });
-        continue;
+        plan = makePlan(g, { REACT, READ, speed, last, legMinutes, book, only });
+        return;
       }
-      if (now + 1e-9 < plan.readyAt) continue;
+      if (now + 1e-9 < plan.readyAt) return;
       Object.assign(g.player, { floor: plan.spot.floor, x: plan.spot.x, y: plan.spot.y, facing: plan.spot.facing });
       if (plan.type === 'book') {
         const st = studentById(g, plan.studentId);
@@ -254,36 +274,68 @@ export function playGame({ seed, managerId, profile = 'average', maxDays = T.tot
         }
         plan = null;
         last = null;
-        continue;
+        return;
       }
       const inst = g.events.active.find(i => i.id === plan.instId);
       if (!inst || !EE.playerMatches(g, inst, g.player)) {
         // 對方還在走過來：原地等（不用再反應、讀一次）
-        if (inst && EE.waitingForVisitor(g, inst) && EE.playerMatches(g, inst, g.player, { includeWaiting: true })) {
-          plan.readyAt = now + DT;
-          continue;
+        if (inst && EE.waitingForVisitor(g, inst)) {
+          // 等的時候冒出別的事 → 先去處理
+          const other = g.events.active.some(i => i !== inst && !i.ephemeral && i.kind !== 'mission' && (!only || i.id === only)
+            && !EE.waitingForVisitor(g, i) && EE.defOf(i).special !== 'districtVisit' && EE.availableChoices(g, i).length);
+          if (!other) {
+            plan.readyAt = now + DT;
+            return;
+          }
         }
         plan = null;
-        continue;
+        return;
       }
       const ctx = { timeWeight: 0.35 + 0.25 * othersOpen(g, inst), legMinutes };
-      const idx = pickChoice(g, inst, ctx);
+      const idx = policy === 'first' ? firstChoice(g, inst) : pickChoice(g, inst, ctx);
       plan = null;
-      if (idx == null) continue;
+      if (idx == null) return;
       const r = EE.choose(g, inst.id, idx);
       if (r.ok) {
         stats.handled++;
         last = inst.id;
       }
-    }
-    collectDay(g, stats);
-    onDay?.(g, stats);
-    if (g.finished) break;
+    },
+  };
+}
+
+// 「最完整的處理」：第一個不是「晚點再說」、不賭的選項（沒有就第一個）
+export function firstChoice(g, inst) {
+  const step = EE.stepOf(inst);
+  const cs = EE.availableChoices(g, inst).filter(c => !step.choices[c.index].dismiss);
+  return (cs.find(c => c.roll == null) ?? cs[0])?.index ?? null;
+}
+
+// 單獨一個事件（審查的 solo.mjs）：安靜的一局、第 day 天 minute 時產生，玩家從 start 出發。回傳 { ok, outcome, minutes, timeout }
+export function soloRun(defId, { seed = 1, managerId = 'female', profile = 'average', minute, start, policy = 'ev', day = 1, rainy = false } = {}) {
+  const prof = typeof profile === 'string' ? PROFILES[profile] : profile;
+  const g = S.createGame({ managerId, seed });
+  g.events.noTriggers = true;
+  while (g.clock.day < day) {
+    S.advanceGame(g, T.dayEnd - T.dayStart + 1);
     S.advanceDay(g);
-    plan = null;
-    last = null;
+    g.events.noTriggers = true;
   }
-  return finishStats(g, stats);
+  g.events.active = [];
+  S.advanceGame(g, minute - g.clock.minute);
+  if (rainy) g.today.rainy = true;
+  Object.assign(g.player, start, { facing: 'down', busyUntil: null });
+  const inst = EE.spawnEvent(g, defId);
+  if (!inst) return null;
+  const t0 = EE.nowAbs(g);
+  const agent = createAgent(g, prof, { book: false, policy, only: inst.id });
+  while (g.events.active.includes(inst) && !g.clock.ended) {
+    S.advanceGame(g, DT);
+    if (!g.events.active.includes(inst)) break;
+    agent.tick();
+  }
+  const h = g.events.history.find(x => x.title === EE.titleOf(g, inst)) ?? g.events.history[0];
+  return { ok: h?.outcome !== 'timeout', outcome: h?.outcome, minutes: EE.nowAbs(g) - t0, timeout: EE.defOf(inst).timeoutMinutes };
 }
 
 function othersOpen(g, inst) {
@@ -291,10 +343,11 @@ function othersOpen(g, inst) {
 }
 
 // 下一件要做的事
-function makePlan(g, { REACT, READ, speed, last, legMinutes }) {
+function makePlan(g, { REACT, READ, speed, last, legMinutes, book, only }) {
   const now = EE.nowAbs(g);
   const df = distField(g.player);
-  const usable = g.events.active.filter(i => !i.ephemeral && EE.availableChoices(g, i).some(c => !EE.stepOf(i).choices[c.index].dismiss));
+  const usable = g.events.active.filter(i => !i.ephemeral && (!only || i.id === only)
+    && EE.availableChoices(g, i).some(c => !EE.stepOf(i).choices[c.index].dismiss));
   const isA5 = i => EE.defOf(i).special === 'districtVisit';
   const klass = i => {
     if (i.defId === 'trashRun') return 0;
@@ -305,7 +358,7 @@ function makePlan(g, { REACT, READ, speed, last, legMinutes }) {
   const ready = usable.filter(i => !EE.waitingForVisitor(g, i));
   const order = list => [...list].sort((a, b) => klass(a) - klass(b) || a.deadlineAbs - b.deadlineAbs);
   for (const inst of order(ready)) {
-    if (isA5(inst)) {
+    if (isA5(inst) && !only) {
       // 區管巡店：其他事都處理完了，而且還有看得到的「！」（例如家長還在走過來）才陪同；沒事就讓它過
       const open = g.events.active.filter(i => i !== inst && !i.ephemeral && i.kind !== 'mission' && !i.touched).length;
       if (!open) continue;
@@ -319,7 +372,7 @@ function makePlan(g, { REACT, READ, speed, last, legMinutes }) {
   // 空檔：面談數落後 → 去電話約家長面談（今天 16:00 前、或明天不是下週）
   const bt = EE.bookTimes(g);
   const canTomorrow = bt.tomorrow != null && weekdayIndexOf(g.clock.day) < T.daysPerWeek - 1;
-  if (!g.today.closed && interviewNeed(g) > 0 && (bt.today != null || canTomorrow)) {
+  if (book && !g.today.closed && interviewNeed(g) > 0 && (bt.today != null || canTomorrow)) {
     const st = EE.bookableStudents(g).find(s => !s.meetingPending);
     const phone = EE.tileTargets('phone')[0];
     if (st) {

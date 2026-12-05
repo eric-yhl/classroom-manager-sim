@@ -244,11 +244,11 @@ test('he notices an active "!" within 4 tiles once (−1); a timeout while prese
   assert.equal(g.manager.mood, mood0 - 1, 'only the near one');
   assert.deepEqual(g.manager.seen, [a.id]);
   assert.equal(m11.status, 'active');
-  // S1 15 分鐘逾時（17:00）、S4 25 分鐘（17:10）：每個 −2
+  // S1 15 分鐘逾時（17:00）、S4 45 分鐘（17:30）：每個 −2
   toMinute(g, hm(17), QUIET);
   assert.equal(g.manager.mood, mood0 - 3);
   assert.equal(m11.status, 'failed');
-  toMinute(g, hm(17, 10), QUIET);
+  toMinute(g, hm(17, 30), QUIET);
   assert.equal(g.manager.mood, mood0 - 5);
   toMinute(g, hm(21), QUIET);
   assert.equal(g.manager.comment, -3, 'clamped to −3');

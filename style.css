@@ -28,7 +28,7 @@ canvas { image-rendering: pixelated; }
 .hud-slot.live { background: #3d6b4a; color: #eaffea; }
 .hud-stat { padding: 2px 10px; border-radius: 6px; background: #332f3d; font-size: 14px; }
 .hud-speed { color: #ff9a9a; font-size: 13px; }
-.offfloor { color: #ffe6a0; font-weight: bold; }
+.offfloor { color: #ffe6a0; font-weight: bold; cursor: pointer; }
 .spacer { flex: 1; }
 #labels-btn { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
   border: 2px solid #5a5468; border-radius: 6px; padding: 2px 12px; cursor: pointer; }

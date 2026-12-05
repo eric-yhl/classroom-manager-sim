@@ -14,7 +14,7 @@ import { createMissionState, issueMission, missionsTick } from './missions.js';
 import { planManagerVisit, startManagerDay, managerTick } from './managerVisit.js';
 import { missionById } from '../data/missions.js';
 
-export const SAVE_VERSION = 6; // 6：Phase F1（closedDays、timers、today.closed／rainy、老師 leaveBonus）
+export const SAVE_VERSION = 7; // 7：Phase F2（closedSessions、任務 cancelled／replaces、T2 bind.slot、S5／P8 bind.hide）
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
@@ -52,6 +52,7 @@ export function createGame({ managerId, seed = 1 }) {
     inspections: [], // 訪查結果（Phase D 計分用）
     flags: {}, // 整局的旗標（G4 前任筆記 oldNotes）
     closedDays: [], // 颱風停課日（A7，§7.2）
+    closedSessions: {}, // 停課日原本排的堂數 { [天]: 堂數 }（本週回數目標扣掉）
     timers: [], // 檢查點計時器（P6 家長聊完才走、A5 區管看完才走）
     enrolledTotal: 0, // 整局新入會人數
     goalHistory: [], // 每週評價 { week, goals, count, points, failed, streak }

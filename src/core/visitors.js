@@ -26,6 +26,7 @@ export const SPOTS = {
   inspector: { floor: 1, x: 5, y: 6 },
   floor2Front: { floor: 2, x: 9, y: 3 }, // 2F 座位區前面（試教）
   toilet: { floor: 2, x: 4, y: 11 }, // 2F 廁所裡（S5）
+  hideout: { floor: 2, x: 1, y: 10 }, // 2F 書櫃後面（廁所壞了的時候，S5／P8 躲這裡）
   backdoor: { floor: 1, x: 17, y: 4 }, // 暗門 X（只有老師能走）
   stairs: { floor: 1, x: 5, y: 10 }, // 1F 樓梯口（S6 跌倒）
   pickup: { floor: 1, x: 4, y: 5 }, // 門口內側（P4 等家長、S7 等接）

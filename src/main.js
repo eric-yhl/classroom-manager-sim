@@ -20,9 +20,9 @@ import { drawEventMarkers, drawBusyBar, drawCarriedBags, drawCarriedItems } from
 import { drawDarkness, drawRoaches, drawRain } from './render/effects.js';
 import { drawTitleScene } from './render/scenes.js';
 import {
-  eventAt, eventsAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
+  eventAt, eventsAt, interactionAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
   bookableStudents, startTask, spawnEvent, DEFS, carriedBags, tileTargets,
-  isDark, roachesActive, carriedItems, waitingText, closeTomorrow,
+  isDark, roachesActive, carriedItems, waitingText, closeTomorrow, stepLocation,
 } from './core/eventEngine.js';
 import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './core/save.js';
 import { finishGame } from './core/goals.js';
@@ -128,6 +128,12 @@ function toggleInbox() {
 document.getElementById('inbox-btn').addEventListener('mousedown', e => e.preventDefault());
 document.getElementById('inbox-btn').addEventListener('click', toggleInbox);
 noticeEl.addEventListener('click', () => dismissNotice());
+// 上方的「！全館：…」提示可以直接點開（A5 區管巡店）
+document.getElementById('offfloor').addEventListener('click', () => {
+  if (!state || ui.modal || dialog.open || isBusy(state)) return;
+  const g = state.events.active.find(i => !i.ephemeral && stepLocation(state, i).kind === 'global');
+  if (g) openEventDialog(g);
+});
 
 // ───────── 區管訊息的通知（不擋畫面、不暫停；同時到的依序顯示）─────────
 function dismissNotice() {
@@ -429,15 +435,15 @@ input.onInteract(() => {
     openPhoneMenu();
     return;
   }
-  const inst = eventAt(state, state.player);
-  if (inst) {
-    openEventDialog(inst);
+  // 面前的事件優先；事件在這裡但對方還在走過來（例如家長還沒走到面談桌）、或還要等一下（試聽）→ 提示；
+  // 全館事件（A5）只在面前沒有事情的時候才打開
+  const hit = interactionAt(state, state.player);
+  if (hit?.type === 'event') {
+    openEventDialog(hit.inst);
     return;
   }
-  // 事件在這裡，但對方還在走過來（例如家長還沒走到面談桌）、或還要等一下（試聽）
-  const waiting = eventsAt(state, state.player, { includeWaiting: true });
-  if (waiting.length) {
-    toast(waitingText(state, waiting[0]), 1500);
+  if (hit?.type === 'waiting') {
+    toast(waitingText(state, hit.inst), 1500);
     return;
   }
   toast(t ? `${t.name}（${t.floor}F）` : '這裡沒有東西', 1500);
@@ -479,7 +485,8 @@ function showEventDialog(inst) {
 
 // 電話選單：來電／待打的電話（事件、任務）在前面，再來是自己約面談
 function openPhoneMenu() {
-  const calls = eventsAt(state, state.player);
+  // 電話旁邊的事（全館的 A5、整層的事件不是電話）
+  const calls = eventsAt(state, state.player).filter(c => stepLocation(state, c).kind === 'tile');
   ui.dialog = { type: 'phone' };
   dialog.show({
     key: `phone:${calls.map(c => c.id).join(',')}`, kind: calls.some(c => c.kind === 'event') ? 'event' : 'task',
@@ -656,6 +663,10 @@ function handleEvents(events) {
       toast(`⌛ ${e.title}：${e.text}`, 3600);
     } else if (e.type === 'missionDone') {
       toast(`★ 加分任務完成：${e.title}（+${e.awarded}${e.awarded < e.points ? '，加分已達上限' : ''}）`, 3600);
+    } else if (e.type === 'trashReminder') {
+      toast('🗑 10 分鐘後（19:00）要倒垃圾：2F 廁所和 1F 的垃圾桶，19:30 前拿到門口！', 4200);
+    } else if (e.type === 'missionCancelled') {
+      toast(`加分任務取消：${e.title}（颱風停課，看訊息匣）`, 3200);
     } else if (e.type === 'missionFailed') {
       toast(`加分任務失敗：${e.title}${e.note ? `（${e.note}）` : ''}`, 3200);
     } else if (e.type === 'managerMood') {

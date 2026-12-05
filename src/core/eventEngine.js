@@ -24,7 +24,8 @@ import {
 import { teacherById, presentTeachers, removeFromStaff, slotCapacity, wantsUpstairs } from './teachers.js';
 import { spawnVisitor, sendTo, sendOut, npcById, SPOTS, hasArrived, travelMinutes } from './visitors.js';
 import { isTrashDay, trashRecord, setTrashStatus, TOTAL_WEEKS } from './goals.js';
-import { completeMissionByInst } from './missions.js';
+import { completeMissionByInst, cancelImpossibleMissions } from './missions.js';
+import { missionById } from '../data/missions.js';
 import { postponeForClosure, resolveInspectionClash } from './managerVisit.js'; // 循環 import：只在執行時呼叫
 import { tally } from './tally.js';
 
@@ -213,6 +214,18 @@ export function eventAt(state, player) {
   return hits[0] ?? null;
 }
 
+// 按互動鍵要做什麼：面前的事件 > 面前「對方還在走過來」的事件（只顯示提示）> 整層 > 全館。
+// 全館事件（A5）不會搶走面前的事（例如走到面談桌前等家長時按 E）。
+export function interactionAt(state, player) {
+  const rank = inst => ({ seat: 0, tile: 0, npc: 0, floor: 1, global: 2 })[stepLocation(state, inst).kind];
+  const hits = eventsAt(state, player);
+  if (hits.length && rank(hits[0]) === 0) return { type: 'event', inst: hits[0] };
+  const waiting = eventsAt(state, player, { includeWaiting: true }).filter(i => rank(i) === 0 && waitingForVisitor(state, i));
+  if (waiting.length) return { type: 'waiting', inst: waiting[0] };
+  if (hits.length) return { type: 'event', inst: hits[0] };
+  return null;
+}
+
 export const remainingMinutes = (state, inst) => Math.max(0, inst.deadlineAbs - nowAbs(state));
 
 // ───────── 文字 ─────────
@@ -249,6 +262,7 @@ export function fmt(state, inst, text) {
         return names.length > 6 ? `${names.slice(0, 6).join('、')}…等 ${names.length} 位` : names.join('、') || '沒有了';
       }
       case 'teacher': return teacherById(state, b.teacherId)?.name ?? '老師';
+      case 'hide': return b.hide === 'shelf' ? '書櫃後面' : '廁所';
       case 'seat': return String(b.seat ?? '');
       case 'applicant': return inst.flags.applicant ?? '應徵者';
       case 'bookToday': return bt.today ? formatTime(bt.today) : '';
@@ -314,6 +328,10 @@ function teacherNpc(state, id) {
 }
 
 const UPSTAIRS_SETTLE = 15; // 時段開始後幾分鐘，老師一定已經在 2F
+
+// 廁所不能用：A4 馬桶堵住還沒修好，或今天貼了故障
+export const toiletUnusable = (state, except = null) => !!state.today?.flags.toiletBroken
+  || state.events.active.some(i => i !== except && i.defId === 'A4');
 
 const tableBusy = state => state.events.active.some(i => defOf(i).tags?.includes('table'));
 
@@ -398,7 +416,7 @@ export const REQUIRES = {
     });
     if (!c.length) return false;
     const id = pick(rng, c);
-    return { teacherId: id, npcId: teacherNpc(state, id).id };
+    return { teacherId: id, npcId: teacherNpc(state, id).id, slot: slot.id };
   },
   // T8：這位老師每時段還是只帶 4 位
   teacherCanExtend: (state, rng, bind) => (teacherById(state, bind.teacherId)?.capacity ?? 99) < CONFIG.specials.extendedCapacity,
@@ -434,6 +452,12 @@ export const REQUIRES = {
   noNotesYet: state => !state.flags.oldNotes,
   teachersGrumpy: state => !state.today.flags.teachersHappy, // P9 送點心的那天，老師心情好，不會請假、偷溜
   notLastWeek: state => weekOf(state.clock.day) < TOTAL_WEEKS,
+  // P6：倒垃圾日 18:30–19:30 不會被家長抓住聊 30 分鐘（不然倒垃圾一定失敗）
+  notNearTrash: state => {
+    const G = CONFIG.goals;
+    const m = state.clock.minute;
+    return !(isTrashDay(state.clock.day) && m >= G.trashMinute - SP.chatLockMinutes && m < G.trashMinute + G.trashTimeout);
+  },
 };
 
 const hasAppointment = (state, studentId) => state.appointments.some(a => a.studentId === studentId);
@@ -681,6 +705,11 @@ export const EFFECTS = {
     const s = activeSession(ctx.state, ctx.inst.bind.studentId);
     const npc = s && npcById(ctx.state, studentNpcId(s));
     if (!npc) return;
+    // 廁所壞了（A4 處理中或今天貼了故障）：躲到書櫃後面
+    if (spot === 'toilet' && toiletUnusable(ctx.state, ctx.inst)) {
+      spot = 'hideout';
+      ctx.inst.bind.hide = 'shelf';
+    }
     const sp = seatSpot(s.seat);
     // 從座位站起來到走道，再走過去
     Object.assign(npc, { mode: 'walk', floor: sp.aisle.floor, x: sp.aisle.x, y: sp.aisle.y, hold: true, path: [], progress: 0 });
@@ -800,10 +829,13 @@ function runTimers(state) {
   }
 }
 
-// 看得到的「！」（A5 區管巡店數這個）：今天要處理的事件與系統任務，玩家還沒開始處理的
-function unhandledVisible(state, except) {
-  const end = absMinute(state.clock.day, T.dayEnd);
-  return state.events.active.filter(i => i !== except && !i.ephemeral && i.kind !== 'mission' && !i.touched && i.deadlineAbs <= end + 1e-9);
+// 看得到的「！」（A5 區管巡店數這個）：玩家還沒開始處理的「事件」，加上快到期（SP.districtTaskWindow 分鐘內）的系統任務。
+// 平常的系統任務（今天 22:00 前打的面談電話）、對方還沒走到的（家長還在路上）不算。
+export function unhandledVisible(state, except) {
+  const now = nowAbs(state);
+  return state.events.active.filter(i => i !== except && !i.ephemeral && !i.touched
+    && (i.kind === 'event' || (i.kind === 'task' && i.deadlineAbs <= now + SP.districtTaskWindow + 1e-9))
+    && !waitingForVisitor(state, i));
 }
 
 // A7：停課那天有課的學生（固定排課＋同一週的本週加課）
@@ -814,11 +846,24 @@ function studentsOnDay(state, day) {
   return [...new Set(ids)].filter(id => studentById(state, id)?.status === 'enrolled').sort((a, b) => a - b);
 }
 
+// A7：停課那天原本排的堂數（固定排課＋同一週的本週加課，在籍的）
+function sessionsOnDay(state, day) {
+  const wd = weekdayIndexOf(day);
+  const extra = weekOf(day) === weekOf(state.clock.day) ? (state.week.extra ?? []) : [];
+  return [...state.schedule, ...extra].filter(e => e.weekday === wd && studentById(state, e.studentId)?.status === 'enrolled').length;
+}
+
 // A7：明天停課（§7.2）。經理順延、訪查順延、明天的面談預約取消、產生「通知家長」任務
 export function closeTomorrow(state, out = []) {
   const day = state.clock.day + 1;
   if (day > T.totalDays || isClosedDay(state, day)) return false;
   (state.closedDays ??= []).push(day);
+  // 本週回數目標扣掉停課那天原本排的堂數（§8，goals.closedSessionsInWeek）
+  (state.closedSessions ??= {})[day] = sessionsOnDay(state, day);
+  // 停課讓加分任務做不到了（M10 的倒垃圾日、M1 有課的學生）→ 取消，期限內還有工作天就補發一個
+  for (const rec of cancelImpossibleMissions(state, out)) {
+    if (missionById(rec.id)?.instance) rec.instId = createInstance(state, rec.id, {}, { deadlineAbs: rec.deadlineAbs, out }).id;
+  }
   for (const a of [...state.appointments]) {
     if (a.day === day && a.status === 'booked') {
       appointmentDone(state, a.id, true); // 任務回到待聯絡
@@ -843,6 +888,17 @@ function moveInspectionOffClosed(state, out) {
   let d = ins.day;
   while (isClosedDay(state, d) || managerBlocks(state, d)) d += 1;
   if (d !== ins.day) rescheduleInspection(state, d, out);
+}
+
+// A7：停課那天的課表變了（休會、加課、新生）→ 還沒打的名單重算；已經打過的保留
+function refreshCallees(state, out) {
+  for (const inst of [...state.events.active]) {
+    if (inst.defId !== 'typhoonCalls' || inst.bind.day == null) continue;
+    const called = inst.bind.called ?? [];
+    const now = studentsOnDay(state, inst.bind.day);
+    inst.bind.callees = [...new Set([...called.filter(id => studentById(state, id)?.status === 'enrolled'), ...now])].sort((a, b) => a - b);
+    if (!callsLeft(inst).length) finish(state, inst, 'done', '停課那天的家長都通知到了。', out);
+  }
 }
 
 function markCalled(inst, ids) {
@@ -1184,10 +1240,13 @@ export function chancePerCheck(def, state = null) {
   return Math.min(1, perDay / checks);
 }
 
-function eligible(state, def, minute) {
+export function triggerEligible(state, def, minute) {
   const tr = def.trigger;
   const day = state.clock.day;
-  if (!windowOf(def).some(([s, e]) => minute >= s && minute < e)) return false;
+  // endBuffer：多步驟、要學生在座位上的事件，離下課太近就不觸發（來不及處理完就下課了）
+  // 要學生坐在座位上的事件預設離下課至少 E.studentEndBuffer 分鐘（下課就視同逾時，太晚觸發來不及）
+  const buf = tr.endBuffer ?? (tr.requires?.includes('studentSeated') ? E.studentEndBuffer : 0);
+  if (!windowOf(def).some(([s, e]) => minute >= s && minute < e - buf)) return false;
   if (tr.weekdays && !tr.weekdays.includes(weekdayIndexOf(day))) return false;
   if (tr.minDay && day < tr.minDay) return false;
   if (tr.maxPerDay != null && (state.events.dayCounts[day]?.[def.id] ?? 0) >= tr.maxPerDay) return false;
@@ -1218,7 +1277,7 @@ function checkTriggers(state, minute, out) {
   const rng = createRng(deriveSeed(state.seed, 'ev', state.clock.day, minute));
   // 依檢查點亂數洗牌的順序檢查：事件很多時，排在前面的不會一直佔便宜
   for (const def of shuffle(rng, [...EVENT_DEFS])) {
-    if (!eligible(state, def, minute)) continue;
+    if (!triggerEligible(state, def, minute)) continue;
     if (!chance(rng, chancePerCheck(def, state))) continue;
     const bind = resolveRequires(state, def, rng);
     if (!bind) continue;
@@ -1412,6 +1471,10 @@ function inspectionResult(state, { escort = false }, out) {
 function trashTick(state, minute, out) {
   const G = CONFIG.goals;
   const day = state.clock.day;
+  // 18:50 提醒（畫面的 toast）：停課日、已經有紀錄的不提醒
+  if (minute === G.trashMinute - G.trashReminder && isTrashDay(day) && !state.today?.closed && !trashRecord(state, day)) {
+    out.push({ type: 'trashReminder', day });
+  }
   if (minute !== G.trashMinute || !isTrashDay(day) || trashRecord(state, day)) return;
   setTrashStatus(state, day, 'pending');
   createInstance(state, 'trashRun', { day }, { deadlineAbs: absMinute(day, G.trashMinute + G.trashTimeout), out });
@@ -1452,7 +1515,13 @@ function validate(state, out) {
     const b = inst.bind;
     const def = defOf(inst);
     if (def.trigger?.requires?.includes('studentSeated') && b.studentId != null) {
-      if (!activeSession(state, b.studentId)) timeout(state, inst, out); // 下課離開了
+      if (!activeSession(state, b.studentId) && !stepOf(inst).afterClass) {
+        // 下課了：已經在處理的（S7 在門口等家長）圓滿結束；還沒處理的視同逾時
+        if (def.onClassEnd && inst.touched) {
+          applyEffects(state, inst, def.onClassEnd.effects, { out });
+          finish(state, inst, 'done', fmt(state, inst, def.onClassEnd.text), out);
+        } else timeout(state, inst, out);
+      }
       continue;
     }
     const loc = stepOf(inst).location;
@@ -1462,8 +1531,15 @@ function validate(state, out) {
 
 function drains(state, out) {
   for (const inst of [...state.events.active]) {
-    const d = defOf(inst).drain;
-    if (d && inst.startedAbs < nowAbs(state)) applyEffects(state, inst, d, { out: [] });
+    const def = defOf(inst);
+    const d = def.drain;
+    if (!d || inst.startedAbs >= nowAbs(state)) continue;
+    // T2：老師遲到的那一堂開始之後才扣（前一堂的學生不關他的事）
+    if (def.drainFrom === 'slotStart') {
+      const slot = T.slots.find(s => s.id === inst.bind.slot);
+      if (slot && state.clock.minute < slot.start) continue;
+    }
+    applyEffects(state, inst, d, { out: [] });
   }
 }
 
@@ -1471,9 +1547,11 @@ function drains(state, out) {
 export function tickEvents(state, minute) {
   const out = [];
   const now = nowAbs(state);
-  for (const inst of [...state.events.active]) {
-    if (inst.deadlineAbs <= now + 1e-9) timeout(state, inst, out);
-  }
+  // 同一個檢查點到期的：A5（resolveOnTimeout，區管到了）最後才結算，先逾時的事件已經不在了，不受陣列順序影響
+  const due = state.events.active.filter(i => i.deadlineAbs <= now + 1e-9);
+  due.sort((a, b) => !!defOf(a).resolveOnTimeout - !!defOf(b).resolveOnTimeout);
+  refreshCallees(state, out);
+  for (const inst of due) if (state.events.active.includes(inst)) timeout(state, inst, out);
   validate(state, out);
   drains(state, out);
   runTimers(state);

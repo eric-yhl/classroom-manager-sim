@@ -20,12 +20,12 @@ T2、T7、T8、T9、S2、S3、S6、S7、S8、S10、P3–P10、A4、A5、A6、A7�
 
 **新條件（`REQUIRES`）**：`seatedNeighbor`（綁定旁邊 2 格內另一位坐著的學生 `otherId`）、`teacherDueSoon`（下一堂要上 2F、還在休息區的老師）、`teacherCanExtend`（容量還是 4）、`studentLeaving`（剛下課要離開的學生）、`happyEnrolled`（滿意度 ≥ 90%）、`lowSatEnrolled`（< 75%）、`copierIdle`、`toiletOk`、`notClosedTomorrow`、`noManagerToday`、`rainyDay`、`noNotesYet`、`teachersGrumpy`（今天還沒收到點心）。`boundSet('studentId')` 也把 `otherId` 算進去。
 
-**新選項條件（`CONDITIONS`）**：`globalFlag:<名稱>`（G4 的筆記）、`notGlobalFlag`、`studentWaiting`、`callsLeft`。
+**新選項條件（`CONDITIONS`）**：`globalFlag:<名稱>`（G4 的筆記）、`callsLeft`。（原本列的 `notGlobalFlag`、`studentWaiting` 沒有事件用到，Phase F2 從計畫移除。）
 
 **新效果**：`otherSatisfaction`、`areaSatisfaction`（座位本身＋2 格內）、`teacherCapacity`、`teacherLeaveBonus`、`teacherLate`／`teacherArrive`（T2：老師還沒到，畫面上先藏起來，到了從店門口進來）、`teacherHold`（T9：老師在 2F 停住）、`leaveEarly`（S7：這堂直接結算，算 1 堂回數，從門口離開）、`pickupLate`／`pickedUp`（P4：下課後留在門口等）、`nextWeek: 'hard'|'easy'`（A5／G8；hard 優先）、`globalFlag`、`visitorLook`（P10 借傘後換成撐傘的家長）、`extendDeadline`、`special`（呼叫定義的 special 處理函式）。
 
 **步驟欄位**：`carry`（教室長手上拿的道具：手電筒、殺蟲劑、馬桶吸盤、點心盒、急救箱）、`waitMinutes`（G2 試聽：要等一段時間才能處理下一步）。
-**定義欄位**：`special`、`resolveOnTimeout`（A5：時間到就是區管到了，不算逾時、不算 M2／M11 的逾時）、`outlivesClass`（P4：下課後還綁著學生）。
+**定義欄位**：`special`、`resolveOnTimeout`（A5：時間到就是區管到了，不算逾時、不算 M2／M11 的逾時）。（`outlivesClass` 沒有實作：P4 用 `studentLeaving` 綁定剛下課的學生，不需要；Phase F2 改用步驟的 `afterClass` 與定義的 `onClassEnd`。）
 **選項欄位**：`notes: true`（G4 解鎖的隱藏選項，`when: 'globalFlag:oldNotes'`；單步驟事件「一般選項」仍是 2–3 個，另外最多 1 個隱藏選項）。
 **計時器** `state.timers`：`{ at, kind, ... }`，檢查點處理（P6 家長聊完才離開、A5 區管看完才離開）。
 

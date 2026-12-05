@@ -55,6 +55,7 @@ export const CONFIG = {
     checkEveryMinutes: 5, // 每 5 遊戲分鐘檢查一次觸發／逾時（期限也都對齊這個間隔）
     maxActive: 3, // 同時最多幾個「事件」（系統任務另計）
     minGapMinutes: 15, // 兩次觸發至少間隔
+    studentEndBuffer: 15, // 要學生坐在座位上的事件：離下課不到 15 分鐘就不觸發（各事件可用 trigger.endBuffer 改）
     nearbyRadius: 2, // nearbySatisfaction：座位 2 格內（切比雪夫距離）
     historySize: 12,
     interviewCap: 0.95, // 擲骰成功率上限
@@ -107,6 +108,7 @@ export const CONFIG = {
     trashWeekdays: [1, 3], // 週二、週四
     trashMinute: hm(19),
     trashTimeout: 30, // 19:30 前要倒完
+    trashReminder: 10, // 18:50 跳提醒
     trashFailPenalty: -10, // 沒倒完：當時在座位上的學生 −10%
     weeklyPoints: [0, 3, 6, 10], // 達成 0／1／2／3 項
     failedAtMost: 1, // 只達成 0–1 項 = 目標失敗
@@ -169,6 +171,7 @@ export const CONFIG = {
     chatLockMinutes: 30, // P6：被家長抓住聊天，原地 30 分鐘
     districtPenaltyEach: -2, // A5：每件沒處理的事件，在座學生 −2%
     districtPenaltyMax: -6, //    最多 −6%
+    districtTaskWindow: 60, //    系統任務只有 60 分鐘內到期的才算「看得到」（今天 22:00 前要打的電話不算）
     districtStayMinutes: 15, //   區管看完再待 15 分鐘才走（外觀）
     lightRadius: 2, // A6：停電時教室長周圍幾格有光
     roachDrainPerMinute: 0.4, // A9：在座學生每分鐘 −0.4%（每個檢查點 −2%）

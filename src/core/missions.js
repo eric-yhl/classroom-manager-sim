@@ -6,7 +6,7 @@
 import { CONFIG } from '../data/config.js';
 import { MISSIONS, MANAGER_MISSION, missionById } from '../data/missions.js';
 import { createRng, deriveSeed, pick } from './rng.js';
-import { pushInbox, isTrashDay } from './goals.js';
+import { pushInbox, isTrashDay, trashRecord } from './goals.js';
 import { studentById, projectedSatisfaction } from './students.js';
 import { tallyAbs, tallyIn } from './tally.js';
 import { formatTime, nextDayWord, weekdayIndexOf } from './clock.js';
@@ -23,12 +23,15 @@ export const isMissionDay = day => day >= 1 && day < T.totalDays && (day - 1) % 
 
 // 期限涵蓋的天（當天、隔天）
 export const windowDays = day => [day, day + 1].filter(d => d <= T.totalDays);
+// 颱風停課日（A7）不算：那天沒有學生、不用倒垃圾
+const isClosed = (state, d) => (state.closedDays ?? []).includes(d);
+export const openWindowDays = (state, day) => windowDays(day).filter(d => !isClosed(state, d));
 
 const enrolled = state => state.students.filter(s => s.status === 'enrolled');
 export const happyStudents = state => enrolled(state).filter(s => projectedSatisfaction(state, s) >= C.happyAt);
 // 期限內（當天、隔天）有排課的學生（M1 要到座位邀請，人要來上課才行）
 export function hasClassIn(state, studentId, day) {
-  const wds = windowDays(day).map(weekdayIndexOf);
+  const wds = openWindowDays(state, day).map(weekdayIndexOf);
   return [...(state.schedule ?? []), ...(state.week?.extra ?? [])].some(e => e.studentId === studentId && wds.includes(e.weekday));
 }
 export const unhappyStudents = state => enrolled(state).filter(s => projectedSatisfaction(state, s) < C.rescueBelow);
@@ -37,8 +40,74 @@ export const unhappyStudents = state => enrolled(state).filter(s => projectedSat
 export const ELIGIBLE = {
   happyStudent: (state, day) => happyStudents(state).some(s => hasClassIn(state, s.id, day)),
   unhappyStudent: state => unhappyStudents(state).length > 0,
-  trashDayInWindow: (state, day) => windowDays(day).some(isTrashDay),
+  trashDayInWindow: (state, day) => openWindowDays(state, day).some(isTrashDay),
 };
+
+// 這個任務在期限內還做得到嗎（颱風停課之後檢查）。只有跟「哪天有課、哪天倒垃圾」有關的任務會變得不可能。
+const LAST_CLASS_END = Math.max(...T.slots.map(s => s.end));
+export function missionPossible(state, rec) {
+  const m = missionById(rec.id);
+  const today = state.clock.day;
+  const minute = state.clock.minute;
+  const deadlineDay = Math.floor(rec.deadlineAbs / 1440) + 1;
+  const days = [];
+  for (let d = today; d <= deadlineDay; d++) if (!isClosed(state, d)) days.push(d);
+  if (m?.check === 'trashOnTime') {
+    return days.some(d => isTrashDay(d) && (d > today || (minute < C.trashBefore && trashRecord(state, d)?.status !== 'failed')));
+  }
+  if (m?.eligible === 'happyStudent') {
+    const later = days.filter(d => d > today || minute < LAST_CLASS_END);
+    const wds = later.map(weekdayIndexOf);
+    const ids = new Set(happyStudents(state).map(s => s.id));
+    return [...(state.schedule ?? []), ...(state.week?.extra ?? [])].some(e => ids.has(e.studentId) && wds.includes(e.weekday));
+  }
+  return true;
+}
+
+// 停課讓進行中的任務做不到了 → 取消（不算失敗），訊息匣說明；期限內還有工作天（至少 2 小時）就補發一個新任務。
+// 回傳補發的紀錄（有 instance 的由呼叫端 eventEngine 建立實例）。
+export function cancelImpossibleMissions(state, out = []) {
+  const replaced = [];
+  for (const rec of activeMissions(state)) {
+    if (rec.id === MANAGER_MISSION.id || missionPossible(state, rec)) continue;
+    rec.status = 'cancelled';
+    rec.endedAbs = nowAbs(state);
+    rec.note = '颱風停課';
+    if (rec.instId) state.events.active = state.events.active.filter(i => i.id !== rec.instId);
+    out.push({ type: 'missionCancelled', id: rec.id, title: rec.title });
+    const workLeft = rec.deadlineAbs - nowAbs(state) - (state.closedDays ?? []).filter(d => tallyAbs(d, 0) > nowAbs(state) && tallyAbs(d, 0) < rec.deadlineAbs).length * (T.dayEnd - T.dayStart);
+    const repl = workLeft >= 120 ? drawReplacement(state, rec) : null;
+    pushInbox(state, {
+      from: '區管',
+      title: `加分任務取消：${rec.title}`,
+      text: `颱風停課，「${rec.title}」做不到了，這題取消（不算失敗）。${repl ? `
+補發新任務：${repl.title}（${briefText(state, missionById(repl.id), repl.bind)}）
+期限不變：${deadlineLabelAbs(state, repl.deadlineAbs)}・完成 +${repl.points} 分` : ''}`,
+    });
+    if (repl) replaced.push(repl);
+  }
+  return replaced;
+}
+
+function drawReplacement(state, old) {
+  const rng = createRng(deriveSeed(state.seed, 'mission-replace', state.clock.day, old.n));
+  const drawn = new Set(state.missions.drawn);
+  const ok = MISSIONS.filter(m => m.id !== old.id && isEligible(state, m, state.clock.day) && m.check !== 'rescue');
+  const fresh = ok.filter(m => !drawn.has(m.id));
+  const m = pick(rng, fresh.length ? fresh : ok);
+  if (!m) return null;
+  const rec = newRecord(state, m, { deadlineAbs: old.deadlineAbs });
+  rec.day = old.day; // 同一個發放日的名額（不會多一個發放日）
+  rec.replaces = old.n;
+  state.missions.drawn.push(m.id);
+  return rec;
+}
+
+function deadlineLabelAbs(state, abs) {
+  const day = Math.floor(abs / 1440) + 1;
+  const when = day === state.clock.day ? '今天' : day === state.clock.day + 1 ? nextDayWord(state.clock.day) : `第${day}天`;
+  return `${when} ${formatTime(abs % 1440)} 前`;
+}
 
 export function isEligible(state, m, day = state.clock.day) {
   return !m.eligible || !!ELIGIBLE[m.eligible](state, day);

@@ -25,7 +25,7 @@ export function commentRowText(state) {
 }
 
 const MISSION_MAX = CONFIG.score.missionsMax;
-const STATUS_MARK = { done: '✓', failed: '✗', active: '…' };
+const STATUS_MARK = { done: '✓', failed: '✗', active: '…', cancelled: '–' };
 
 // 加分任務紀錄（訊息匣上方、結局）
 function missionHistoryList(state) {
@@ -34,7 +34,7 @@ function missionHistoryList(state) {
     const li = el('li', `mh-${h.status}`);
     const pts = h.status === 'done' ? (h.awarded < h.points ? `+${h.awarded}（上限）` : `+${h.points}`) : `+${h.points}`;
     li.append(el('span', 'mh-mark', STATUS_MARK[h.status] ?? '·'), el('span', 'mh-day', `第${h.day}天`),
-      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : pts));
+      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : h.status === 'cancelled' ? `取消（${h.note ?? ''}）` : pts));
     ul.append(li);
   }
   return ul;
@@ -61,7 +61,8 @@ function el(tag, cls, text) {
 
 const signed = n => (n > 0 ? `+${n}` : `${n}`);
 export function goalValueText(p) {
-  return p.signed ? `${signed(p.value)}／+${p.target}` : `${p.value}／${p.target}`;
+  if (p.signed) return `${signed(p.value)}／+${p.target}`;
+  return p.closed ? `${p.value}／${p.target}（停課 −${p.closed}）` : `${p.value}／${p.target}`;
 }
 
 // 今天倒垃圾的狀況（目標欄的小字、結算）
@@ -228,6 +229,14 @@ export function createHud(doc = document) {
         const box = el('div', 'closed-day');
         box.append(el('strong', null, '🌀 颱風停課'), el('p', null, '今天全市停班停課，補習班休息一天。沒有學生來上課（不算回數），但這天仍算在 20 天裡。'
           + (isTrashDay(i.day) ? '今天的倒垃圾自動算完成。' : '')));
+        // 停課期間照樣有區管的訊息（週目標、加分任務、經理），快轉時沒看到 → 列在這裡
+        const msgs = (state.inbox ?? []).filter(m => m.day === i.day);
+        if (msgs.length) {
+          box.append(el('p', 'muted', '停課期間收到的訊息：'));
+          const ul = el('ul', 'closed-msgs');
+          for (const m of msgs) ul.append(el('li', null, `${m.from}：${m.title}`));
+          box.append(ul);
+        }
         summaryBody.append(box);
       }
       const avgNow = avgSatisfaction(state);
@@ -299,7 +308,7 @@ export function createHud(doc = document) {
         const ul = el('ul', 'goal-rows');
         for (const h of ms) {
           const li = el('li', h.status === 'done' ? 'met' : null);
-          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : `進行中（${deadlineLabel(state, h)}）`;
+          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : h.status === 'cancelled' ? `取消（${h.note ?? ''}）` : `進行中（${deadlineLabel(state, h)}）`;
           li.append(el('span', 'g-mark', STATUS_MARK[h.status]), el('span', null, h.title), el('span', 'g-val', right));
           ul.append(li);
         }

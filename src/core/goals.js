@@ -40,8 +40,9 @@ export function startWeekGoals(state) {
   const goals = makeWeekGoals(state, week, state.nextWeekDifficulty ?? 'normal');
   state.week.goals = goals;
   state.nextWeekDifficulty = 'normal';
+  const closed = closedSessionsInWeek(state, week);
   const rot = goals.rotating === 'sessions'
-    ? `本週回數 ≥ ${goals.sessions}`
+    ? `本週回數 ≥ ${goals.sessions - closed}${closed ? `（${goals.sessions} − 颱風停課 ${closed} 堂）` : ''}`
     : `在籍人數比週一多 ${goals.enrolledGain} 人（目前 ${goals.enrolledAtStart} 人）`;
   const note = goals.difficulty === 'hard' ? '\n（上週巡店的表現……這週目標加重。）'
     : goals.difficulty === 'easy' ? '\n（上週表現不錯，這週目標放寬一點。）' : '';
@@ -59,6 +60,15 @@ export function pushInbox(state, { from, title, text }) {
   return msg;
 }
 
+// 颱風停課（A7）：這一週停課那幾天原本排的堂數（宣布停課時記在 state.closedSessions）→ 從本週回數目標扣掉
+export function closedSessionsInWeek(state, week = state.week.number) {
+  const from = (week - 1) * T.daysPerWeek + 1;
+  const to = week * T.daysPerWeek;
+  return Object.entries(state.closedSessions ?? {})
+    .filter(([d]) => Number(d) >= from && Number(d) <= to)
+    .reduce((a, [, n]) => a + n, 0);
+}
+
 export const isTrashDay = day => G.trashWeekdays.includes(weekdayIndexOf(day));
 
 export function trashCount(goals) {
@@ -74,7 +84,8 @@ export function goalProgress(state) {
     { id: 'trash', label: GOAL_LABELS.trash, value: trashCount(g), target: g.trashTarget, unit: '次' },
   ];
   if (g.rotating === 'sessions') {
-    list.push({ id: 'sessions', label: GOAL_LABELS.sessions, value: state.week.sessionsAttended, target: g.sessions, unit: '' });
+    const closed = closedSessionsInWeek(state);
+    list.push({ id: 'sessions', label: GOAL_LABELS.sessions, value: state.week.sessionsAttended, target: Math.max(0, g.sessions - closed), unit: '', closed });
   } else {
     const gain = enrolledCount(state) - g.enrolledAtStart;
     list.push({ id: 'enrolled', label: GOAL_LABELS.enrolled, value: gain, target: g.enrolledGain, unit: '人', signed: true });
