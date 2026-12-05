@@ -362,6 +362,7 @@ export const EVENTS = [
       {
         id: 'hurt',
         location: { kind: 'npc' },
+        waitFor: 'visitor', // 等他走到樓梯口（邏輯上的抵達時間）
         text: '「砰！」{student}下樓時踩空，坐在 1F 樓梯口，膝蓋擦破一大塊皮，眼淚在眼眶裡打轉。',
         choices: [
           { text: '拿急救箱，幫他消毒貼 OK 繃', costMinutes: 6, effects: { targetSatisfaction: 5 }, next: 'call',
@@ -416,6 +417,7 @@ export const EVENTS = [
       {
         id: 'door',
         location: { kind: 'npc' },
+        waitFor: 'visitor', // 等他走到門口
         text: '{student}坐在門口的椅子上，摀著肚子。外面傳來熟悉的機車聲——家長到了！',
         choices: [
           { text: '扶他上車：「回家好好休息喔。」', costMinutes: 3, effects: { targetSatisfaction: 4, leaveEarly: true },
@@ -556,7 +558,7 @@ export const EVENTS = [
           { text: '電話裡好好溝通，調整上課方式', costMinutes: 10, tags: ['interview'], roll: { base: 0.5, tag: 'interview' },
             onSuccess: { effects: { targetSatisfaction: 8 }, text: '「……好，那請老師講慢一點，我們再觀察一陣子。」' },
             onFail: { effects: { targetSatisfaction: -4 }, text: '「你們每次都這樣說。」嘟——' } },
-          { text: '「方便的話，請您來面談桌當面聊？」', costMinutes: 2, effects: { visitor: { look: 'parent', spot: 'meetingSeat' } }, next: 'table',
+          { text: '「方便的話，請您來面談桌當面聊？」', costMinutes: 2, effects: { visitor: { look: 'dad', spot: 'meetingSeat' } }, next: 'table',
             result: '「好，我馬上過去。」' },
           { text: '「我們的老師都很專業，請放心。」', costMinutes: 1, effects: { targetSatisfaction: -6 }, result: '電話那頭冷笑了一聲。' },
         ],
@@ -606,7 +608,7 @@ export const EVENTS = [
     timeoutMinutes: 40,
     endsWithDay: true,
     tags: ['table'],
-    onStart: { visitor: { look: 'parent', spot: 'meetingSeat' } },
+    onStart: { visitor: { look: 'mom', spot: 'meetingSeat' } },
     location: { kind: 'tile', target: 'meetingTable' },
     waitFor: 'visitor',
     text: '{student}的媽媽拿著隔壁補習班的 DM 坐下：「他們說一個月保證進步 20 分，還送平板……我們在考慮要不要轉過去。」',
@@ -636,7 +638,7 @@ export const EVENTS = [
     timeoutMinutes: 20,
     tags: [],
     special: 'parentChat', // 被抓住：原地 30 分鐘，家長聊完才走
-    onStart: { visitor: { look: 'parent', spot: 'door' } },
+    onStart: { visitor: { look: 'mom', spot: 'door' } },
     location: { kind: 'npc' },
     text: '{student}的媽媽笑咪咪地站在門口：「教室長～我剛好經過，順便問一下喔……」你有預感，這不會只是「一下」。',
     choices: [
@@ -701,6 +703,7 @@ export const EVENTS = [
       {
         id: 'find',
         location: { kind: 'npc' },
+        waitFor: 'visitor', // 等他躲進廁所
         text: '座位是空的……廁所傳來馬桶沖水聲和手遊音效。',
         choices: [{ text: '「你媽在找你！快回座位！」', costMinutes: 2, effects: { studentReturn: true }, next: 'callback', result: '他衝回座位，一邊看手機一邊說「完了」。' }],
       },

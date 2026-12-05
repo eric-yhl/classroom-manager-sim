@@ -182,6 +182,33 @@ const BAG = [
   '.ggggg.',
 ];
 const BAG_PAL = { k: '#e8d6a0', g: '#2f2f3a', G: '#6a6a7e' };
+
+// 手上拿的道具（步驟的 carry）：手電筒、殺蟲劑、馬桶吸盤、點心盒
+const ITEMS = {
+  flashlight: ['...yy', '..oyy', 'oooo.', 'oggo.', 'oggo.', 'oggo.', 'oooo.'],
+  spray: ['.rr..', '.oo..', 'owwo.', 'orro.', 'owwo.', 'orro.', 'oooo.'],
+  plunger: ['..j..', '..j..', '..j..', '..j..', 'rrrrr', 'rRRRr', '.....'],
+  snacks: ['..y..', 'ppypp', 'ppypp', 'yyyyy', 'ppypp', 'ppypp', 'ooooo'],
+};
+const ITEM_PAL = { y: '#ffe066', o: '#2d2a33', g: '#9a9ab0', r: '#d6334f', w: '#ffffff', j: '#8a5a3a', R: '#8a1f2f', p: '#ff8fb1' };
+
+export function drawCarriedItems(g, items, px, feet, bags = 0) {
+  items.forEach((name, i) => {
+    const rows = ITEMS[name];
+    if (!rows) return;
+    // 右手（垃圾袋在右手時改到左手）
+    const x = bags > 0 || i > 0 ? px - 3 : px + 12;
+    const y = feet - 12;
+    for (let r = 0; r < rows.length; r++) {
+      for (let c = 0; c < rows[r].length; c++) {
+        const col = ITEM_PAL[rows[r][c]];
+        if (!col) continue;
+        g.fillStyle = col;
+        g.fillRect(x + c, y + r, 1, 1);
+      }
+    }
+  });
+}
 export function drawCarriedBags(g, n, px, feet) {
   for (let i = 0; i < n; i++) {
     const x = i === 0 ? px + 12 : px - 3;

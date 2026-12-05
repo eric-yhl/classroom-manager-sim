@@ -1,5 +1,6 @@
 // 學生、老師的繪製：走路的人物參與 y 排序；坐著的學生畫在座位上，頭上有 5 顆愛心。
-import { studentArt, teacherArt, visitorArt, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
+import { studentArt, teacherArt, visitorArt, scaredArt, CHAIR, CHAIR_PALETTE, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
+import { roachesActive, nowAbs } from '../core/eventEngine.js';
 import { projectedSatisfaction } from '../core/students.js';
 import { MAP_W } from '../data/maps.js';
 import { npcDrawPos, isMoving } from '../core/npc.js';
@@ -50,27 +51,64 @@ function seatedEntity(npc, art) {
   };
 }
 
-function walkingEntity(npc, art, now) {
+// A9 蟑螂：2F 的學生站到椅子上、舉手尖叫（全身正面，腳下一張椅子）
+function standingEntity(npc, art, now) {
+  const img = rowsCanvas(art.front, art.palette);
+  const chair = rowsCanvas(CHAIR, CHAIR_PALETTE);
+  const hop = Math.floor(now / 180 + npc.x * 3 + npc.y) % 4 === 0 ? 1 : 0; // 偶爾跳一下
+  const px = npc.x * T;
+  const chairTop = npc.y * T + 10;
+  const top = chairTop - img.height + 1 - hop;
+  return {
+    kind: 'npc', y: (npc.y + 1) * T, z: 1,
+    draw: g => { g.drawImage(chair, px, chairTop); g.drawImage(img, px, top); },
+    headTop: top,
+  };
+}
+
+// P6 聊天中的家長：頭上冒著「…」的對話泡泡
+function chatBubble(g, px, top, now) {
+  const x = px - 6; // 頭的左上方（右邊通常站著教室長，頭上有忙碌條）
+  const y = top - 4;
+  g.fillStyle = '#4a3428';
+  g.fillRect(x, y, 11, 7);
+  g.fillStyle = '#fff8ec';
+  g.fillRect(x + 1, y + 1, 9, 5);
+  g.fillRect(x + 1, y + 7, 2, 1);
+  g.fillStyle = '#4a3428';
+  const k = Math.floor(now / 300) % 3;
+  for (let i = 0; i <= k; i++) g.fillRect(x + 2 + i * 3, y + 3, 1, 1);
+}
+
+function walkingEntity(npc, art, now, chatting = false) {
   const p = npcDrawPos(npc);
   const img = rowsCanvas(npc.facing === 'up' ? art.back : art.front, art.palette);
   const moving = isMoving(npc);
   const bob = moving ? Math.floor(now / 120) % 2 : 0;
   const px = Math.round(p.x * T);
   const feet = Math.round(p.y * T) + T;
-  return { kind: 'npc', y: feet, z: 1, draw: g => g.drawImage(img, px, feet - img.height - bob) };
+  return {
+    kind: 'npc', y: feet, z: 1,
+    draw: g => {
+      g.drawImage(img, px, feet - img.height - bob);
+      if (chatting) chatBubble(g, px, feet - img.height - bob, now);
+    },
+  };
 }
 
 // 這一層的 NPC 實體（交給 drawEntities 排序），以及坐著的學生（之後畫愛心用）
 export function npcEntities(state, floor, now, out = [], seated = []) {
+  const roaches = floor === 2 && roachesActive(state);
+  const abs = nowAbs(state);
   for (const npc of state.npcs) {
-    if (npc.floor !== floor) continue;
+    if (npc.floor !== floor || npc.hidden) continue; // hidden：T2 遲到的老師還在路上
     const art = artFor(state, npc);
     if (npc.mode === 'seated') {
-      const e = seatedEntity(npc, art);
+      const e = roaches && npc.kind === 'student' ? standingEntity(npc, scaredArt(studentOf(state, npc.ref).look), now) : seatedEntity(npc, art);
       out.push(e);
       seated.push({ npc, headTop: e.headTop });
     } else {
-      out.push(walkingEntity(npc, art, now));
+      out.push(walkingEntity(npc, art, now, npc.chatUntil != null && abs < npc.chatUntil && !npc.leaving));
     }
   }
   return out;

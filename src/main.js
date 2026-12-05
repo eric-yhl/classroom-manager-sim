@@ -16,11 +16,13 @@ import { createFloaterLayer } from './render/floaters.js';
 import { createHud } from './render/hud.js';
 import { createDialog } from './render/dialog.js';
 import { createEventLog, deadlineText } from './render/eventLog.js';
-import { drawEventMarkers, drawBusyBar, drawCarriedBags } from './render/eventMarkers.js';
+import { drawEventMarkers, drawBusyBar, drawCarriedBags, drawCarriedItems } from './render/eventMarkers.js';
+import { drawDarkness, drawRoaches, drawRain } from './render/effects.js';
 import { drawTitleScene } from './render/scenes.js';
 import {
   eventAt, eventsAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
   bookableStudents, startTask, spawnEvent, DEFS, carriedBags, tileTargets,
+  isDark, roachesActive, carriedItems, waitingText, closeTomorrow,
 } from './core/eventEngine.js';
 import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './core/save.js';
 import { finishGame } from './core/goals.js';
@@ -432,9 +434,10 @@ input.onInteract(() => {
     openEventDialog(inst);
     return;
   }
-  // 事件在這裡，但對方還在走過來（例如家長還沒走到面談桌）
-  if (eventsAt(state, state.player, { includeWaiting: true }).length) {
-    toast('對方還在走過來，等一下……', 1500);
+  // 事件在這裡，但對方還在走過來（例如家長還沒走到面談桌）、或還要等一下（試聽）
+  const waiting = eventsAt(state, state.player, { includeWaiting: true });
+  if (waiting.length) {
+    toast(waitingText(state, waiting[0]), 1500);
     return;
   }
   toast(t ? `${t.name}（${t.floor}F）` : '這裡沒有東西', 1500);
@@ -586,7 +589,7 @@ function pickChoice(i) {
   const r = choose(state, inst.id, m.choices[i].index);
   if (!r.ok) {
     if (r.reason === 'busy') toast('還在忙，等一下……', 1200);
-    else if (r.reason === 'waiting') toast('對方還在走過來，等一下……', 1200);
+    else if (r.reason === 'waiting') toast(waitingText(state, inst), 1200);
     else if (r.reason === 'invalid') {
       toast('這個選項已經不能選了（時間過了），請重新選擇。', 2200);
       showEventDialog(inst);
@@ -674,6 +677,8 @@ function handleEvents(events) {
       toast(e.text, 3200);
     } else if (e.type === 'binCollected') {
       toast(state.events.active.some(i => i.defId === 'trashRun' && i.step === 'door') ? '兩袋都拿到了！快拿去 1F 門口！' : '收好一袋，還有一個垃圾桶。', 2200);
+    } else if (e.type === 'closure') {
+      toast(`🌀 第${e.day}天颱風停課！快到電話通知家長。`, 4200);
     } else if (e.type === 'trashDone') {
       toast('垃圾準時拿到門口了！（倒垃圾 +1）', 2600);
     } else if (e.type === 'gameOver') {
@@ -761,10 +766,24 @@ function playerEntity(now) {
     kind: 'player', y: feet, z: 2,
     draw: g => {
       g.drawImage(img, px, feet - img.height - bob);
-      drawCarriedBags(g, carriedBags(state), px, feet - bob);
+      const bags = carriedBags(state);
+      drawCarriedBags(g, bags, px, feet - bob);
+      drawCarriedItems(g, carriedItems(state), px, feet - bob, bags);
       drawBusyBar(g, state, px, feet - img.height);
     },
   };
+}
+
+// 教室長身體中心（邏輯像素）：停電時的光圈中心
+function playerCenter(now) {
+  const p = state.player;
+  let { x, y } = p;
+  if (ui.anim) {
+    const k = Math.min(1, (now - ui.anim.start) / (ui.anim.end - ui.anim.start));
+    x = ui.anim.fromX + (p.x - ui.anim.fromX) * k;
+    y = ui.anim.fromY + (p.y - ui.anim.fromY) * k;
+  }
+  return { x: x * TILE_PX + 8, y: y * TILE_PX + 2 };
 }
 
 // 每一格重複使用的陣列，避免一直配置新的
@@ -786,8 +805,15 @@ function render(now) {
   for (const e of floorProps(p.floor)) entities.push(e);
   npcEntities(state, p.floor, now, entities, seated);
   entities.push(playerEntity(now));
+  if (p.floor === 2 && roachesActive(state)) drawRoaches(ctx, now); // A9：蟑螂在地上跑（畫在人物下面）
   drawEntities(ctx, entities);
   drawHearts(ctx, state, seated);
+  if (p.floor === 1 && state.today?.rainy) drawRain(ctx, now);
+  // A6 停電：暗色遮罩，只有教室長周圍有光（事件標記畫在遮罩上面，才知道要去哪）
+  if (isDark(state)) {
+    const c = playerCenter(now);
+    drawDarkness(ctx, c.x, c.y, now, seated.map(s => ({ x: s.npc.x * TILE_PX + 8, y: s.npc.y * TILE_PX - 2 })));
+  }
   drawEventMarkers(ctx, state, p.floor, now);
 
   // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
@@ -843,6 +869,10 @@ if (DEBUG) {
     },
     rantNow: () => { if (state.manager.status === 'visiting') { state.manager.nextRant = state.clock.minute; state.manager.rant = null; } },
     advance: minutes => { handleEvents(advanceGame(state, minutes)); },
+    // Phase F1 驗證用
+    closeTomorrow: () => { const out = []; closeTomorrow(state, out); handleEvents(out); return state.closedDays; },
+    setFlag: (k, v = true) => { state.flags[k] = v; },
+    setRain: (v = true) => { state.today.rainy = v; },
     // 走到某個物件旁邊（面對它）要按的方向鍵
     pathTo: target => {
       const DIR = { '0,-1': 'ArrowUp', '0,1': 'ArrowDown', '-1,0': 'ArrowLeft', '1,0': 'ArrowRight' };

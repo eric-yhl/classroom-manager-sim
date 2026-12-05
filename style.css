@@ -295,3 +295,8 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 .dialog.rant { background: #eef0f6; box-shadow: 0 0 0 3px #eef0f6, 0 0 0 6px #26324e, 0 10px 24px rgba(0,0,0,.45); border-color: #26324e; color: #26324e; }
 .dialog.rant .dlg-choice.sel { background: #26324e; }
 .score-table td:first-child, .score-table td:last-child { white-space: nowrap; }
+
+/* Phase F1：颱風停課日的結算 */
+.closed-day { background: #dfeaf6; border: 2px solid #3a5a8a; border-radius: 6px; padding: 8px 12px; margin: 0 0 10px; color: #20324e; }
+.closed-day strong { font-size: 16px; }
+.closed-day p { margin: 4px 0 0; }

@@ -4,7 +4,7 @@ import { MANAGERS } from '../data/characters.js';
 import { ENDINGS, GAME_OVER_ENDINGS, GRADE_COLORS } from '../data/endings.js';
 import { clockInfo, formatTime, isLastDay, weekdayIndexOf } from '../core/clock.js';
 import { enrolledCount } from '../core/students.js';
-import { stepLocation } from '../core/eventEngine.js';
+import { stepLocation, titleOf, isClosedDay } from '../core/eventEngine.js';
 import {
   goalProgress, isTrashDay, trashRecord, avgSatisfaction, GAME_OVER_TEXT, DIFFICULTY_LABELS, TOTAL_WEEKS,
 } from '../core/goals.js';
@@ -181,17 +181,23 @@ export function createHud(doc = document) {
       set('weekly', `本週回數 ${state.week.sessionsAttended}`);
       set('interviews', `面談 ${state.week.interviewsDone}`);
       // 另一層樓的事件（§10）
+      // 全館事件（A5 區管巡店）：地圖上沒有地點，在這裡顯示「！」，走到哪裡按互動鍵都可以處理
       let other = 0;
+      let global = null;
       for (const inst of state.events.active) {
         if (inst.ephemeral || inst.kind === 'mission') continue;
-        const f = stepLocation(state, inst).floor;
-        if (f && f !== floor) other += 1;
+        const loc = stepLocation(state, inst);
+        if (loc.kind === 'global') global ??= inst;
+        else if (loc.floor && loc.floor !== floor) other += 1;
       }
-      const off = other ? (floor === 1 ? `⬆ 2F 有事件 (${other})` : `⬇ 1F 有事件 (${other})`) : '';
+      const parts = [];
+      if (global) parts.push(`！全館：${titleOf(state, global)}（按 E）`);
+      if (other) parts.push(floor === 1 ? `⬆ 2F 有事件 (${other})` : `⬇ 1F 有事件 (${other})`);
+      const off = parts.join('　');
       set('offfloor', off);
-      if (last.offShown !== !!other) {
-        last.offShown = !!other;
-        fields.offfloor.hidden = !other;
+      if (last.offShown !== !!off) {
+        last.offShown = !!off;
+        fields.offfloor.hidden = !off;
       }
       updateGoals(state);
     },
@@ -215,8 +221,15 @@ export function createHud(doc = document) {
     showSummary(state) {
       const i = clockInfo(state.clock);
       const st = state.today.stats;
-      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）`;
+      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}`;
       summaryBody.replaceChildren();
+      if (state.today.closed) {
+        // A7：停課日直接快轉到結算（§7.2）
+        const box = el('div', 'closed-day');
+        box.append(el('strong', null, '🌀 颱風停課'), el('p', null, '今天全市停班停課，補習班休息一天。沒有學生來上課（不算回數），但這天仍算在 20 天裡。'
+          + (isTrashDay(i.day) ? '今天的倒垃圾自動算完成。' : '')));
+        summaryBody.append(box);
+      }
       const avgNow = avgSatisfaction(state);
       const avgDelta = Math.round((avgNow - (state.today.avgStart ?? avgNow)) * 10) / 10;
       const kpis = el('div', 'kpis');
@@ -303,6 +316,9 @@ export function createHud(doc = document) {
       }
       if (state.inspection) {
         summaryBody.append(el('p', 'warn', `第${state.inspection.day}天 ${formatTime(state.inspection.minute)} 教育局訪查！`));
+      }
+      if (isClosedDay(state, i.day + 1)) {
+        summaryBody.append(el('p', 'warn', `🌀 ${nextDayWord(i.day)}（第${i.day + 1}天）颱風停課，補習班休息。`));
       }
       if (st.meetings.length) {
         summaryBody.append(el('h3', null, '需要聯絡家長面談'));

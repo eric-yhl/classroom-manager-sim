@@ -92,6 +92,32 @@ export function studentArt(look) {
   return art;
 }
 
+// A9 蟑螂：站在椅子上、兩手舉高、嘴巴張開尖叫的學生（只有正面）
+const scaredCache = new Map();
+export function scaredArt(look) {
+  const base = studentArt(look);
+  let art = scaredCache.get(base);
+  if (art) return art;
+  const rows = base.front.map(r => r.replace('mm', 'ee'));
+  for (const [y, x, ch] of [[4, 0, 'o'], [5, 0, 's'], [6, 0, 's'], [7, 0, 'c'], [4, 15, 'o'], [5, 15, 's'], [6, 15, 's'], [7, 15, 'c']]) {
+    rows[y] = rows[y].slice(0, x) + ch + rows[y].slice(x + 1);
+  }
+  art = { front: rows, palette: base.palette };
+  scaredCache.set(base, art);
+  return art;
+}
+
+// 椅子（站在上面的學生腳下）：16×5
+export const CHAIR = ['..oooooooooooo..', '..oddddddddddo..', '..oooooooooooo..', '...od......do...', '...oo......oo...'];
+export const CHAIR_PALETTE = { o: '#3a2a2a', d: '#a8743a' };
+
+// 蟑螂（5×4，兩個影格：腳的位置不同）
+export const ROACH = [
+  ['k.....k', '.k.k.k.', 'k.bbb.k', '.bbHbb.', 'kbbbbbk', '..bbb..'],
+  ['.k...k.', 'k.k.k.k', '.kbbbk.', 'kbbHbbk', '.bbbbb.', 'k.bbb.k'],
+];
+export const ROACH_PALETTE = { k: '#2a1a12', b: '#6b3a1e', H: '#b06a3a' };
+
 // ───────── 老師：16×23 ─────────
 const ADULT = [
   '................',
@@ -228,7 +254,55 @@ export const VISITOR_LOOKS = {
   manager: [
     { hair: '#a8a4a0', shirt: '#26324e', tie: '#e0b040', pants: '#26324e', glasses: true, clipboard: true, older: true },
   ],
+  // ── Phase F1 ──
+  // P10：淋成落湯雞的家長（頭髮濕成深色、身上有水滴）
+  wetParent: [
+    { hair: '#1c1a22', shirt: '#7a8aa0', tie: '#7a8aa0', pants: '#2d2a33', wet: true },
+    { hair: '#241a1a', shirt: '#8a7a5a', tie: '#8a7a5a', pants: '#3a3448', glasses: true, wet: true },
+  ],
+  // P10：借到傘、撐著傘離開的家長
+  umbrellaParent: [
+    { hair: '#1c1a22', shirt: '#7a8aa0', tie: '#7a8aa0', pants: '#2d2a33', umbrella: '#4fb0ff' },
+    { hair: '#241a1a', shirt: '#8a7a5a', tie: '#8a7a5a', pants: '#3a3448', glasses: true, umbrella: '#ff8fb1' },
+  ],
+  // P9：提著一大盒點心（綁緞帶的粉紅盒子）的家長
+  snackParent: [
+    { hair: '#3d2a22', shirt: '#f2c14e', tie: '#f2c14e', pants: '#4a3a5a', long: true, skirt: true, snacks: true },
+    { hair: '#2b2230', shirt: '#5aa58a', tie: '#5aa58a', pants: '#3a3a3a', long: true, glasses: true, snacks: true },
+  ],
+  // 有台詞說是「媽媽」「爸爸」的事件用（P3 爸爸、P5／P6 媽媽）
+  mom: [
+    { hair: '#3d2a22', shirt: '#c98a5a', tie: '#c98a5a', pants: '#3f4a66', long: true, skirt: true },
+    { hair: '#5a3a26', shirt: '#d96f8a', tie: '#ffffff', pants: '#4a3a5a', long: true },
+    { hair: '#2b2230', shirt: '#8a6fc0', tie: '#8a6fc0', pants: '#3a3a3a', long: true, glasses: true, skirt: true },
+  ],
+  dad: [
+    { hair: '#1f2a3d', shirt: '#6a8caf', tie: '#6a8caf', pants: '#2d2a33', glasses: true },
+    { hair: '#2b2230', shirt: '#7a9a5a', tie: '#7a9a5a', pants: '#3a3a3a' },
+    { hair: '#3d2a22', shirt: '#e6e2d6', tie: '#3f4a66', pants: '#3f4a66' },
+  ],
+  // A5：區管（灰色套裝、紅色領巾、識別證、拿著小本子）
+  district: [
+    { hair: '#3a2420', shirt: '#6a6e78', tie: '#d6334f', pants: '#4a4e58', long: true, skirt: true, glasses: true, clipboard: true },
+  ],
 };
+
+// 名字（事件地點、紀錄用）
+export const VISITOR_NAMES = {
+  parent: '家長', passerby: '路人', applicant: '應徵者', inspector: '訪查員', manager: '經理',
+  wetParent: '家長', umbrellaParent: '家長', snackParent: '家長', mom: '家長', dad: '家長', district: '區管',
+};
+
+// 撐開的雨傘（畫在頭上，sprite 往上多 5 列）
+const UMBRELLA = [
+  '.......oo.......',
+  '....oouuuuoo....',
+  '..ouuUuuuuUuuo..',
+  '.ouuUuuuuuuUuuo.',
+  'ouuUuuuuuuuuUuuo',
+  'oUuoUuuooUuoUuUo',
+  '.o..o..jj..o..o.',
+];
 
 const visitorCache = new Map();
 
@@ -252,13 +326,34 @@ export function visitorArt(look, variant = 0) {
       front[y] = front[y].slice(0, 10) + row;
     }
   }
-  const back = front.map((r, y) => (y >= 5 && y <= (L.long ? 14 : 10) ? r.replace(/[sembgw]/g, 'h') : r));
+  if (L.snacks) {
+    // 雙手捧著綁緞帶的點心盒（胸前）
+    for (const [y, row] of [[13, '..oyyyyyyyyo..'], [14, '..oxxxyyxxxo..'], [15, '..oxxxyyxxxo..'], [16, '..oooooooooo..']]) {
+      front[y] = `.${row}.`;
+    }
+  }
+  if (L.wet) {
+    // 水滴（頭髮、肩膀上）
+    for (const [y, x] of [[3, 3], [6, 12], [12, 2], [15, 13], [18, 1]]) setAt(front, y, x, 'q');
+  }
+  let rows = front;
+  if (L.umbrella) {
+    // 撐傘：右手舉著傘柄，傘面在頭上
+    rows = [...UMBRELLA, ...front];
+    for (let y = UMBRELLA.length; y <= UMBRELLA.length + 12; y++) setAt(rows, y, 7, rows[y][7] === '.' ? 'j' : rows[y][7]);
+  }
+  const back = rows.map((r, y) => {
+    const yy = y - (rows.length - front.length);
+    return yy >= 5 && yy <= (L.long ? 14 : 10) ? r.replace(/[sembgw]/g, 'h') : r;
+  });
   art = {
-    front,
+    front: rows,
     back,
     palette: {
       o: OUTLINE, h: L.hair, H: shade(L.hair, 1.8), s: '#f6d2b8', e: '#2d2a33', m: '#c9605a', b: '#f6a5a0',
       g: '#2d2a33', w: '#ffffff', c: L.shirt, C: shade(L.shirt, 0.8), T: L.tie, p: L.pants, k: '#2d2a33', d: '#8a5a3a',
+      q: '#8fd0ff', u: L.umbrella ?? '#4fb0ff', U: shade(L.umbrella ?? '#4fb0ff', 1.3), j: '#5a3a26',
+      x: '#ff8fb1', y: '#fff3d6',
     },
   };
   visitorCache.set(key, art);
