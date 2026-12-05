@@ -1,4 +1,4 @@
-import { tileAt, tileInfo, ARRIVAL, seatAt } from '../data/maps.js';
+import { tileAt, tileInfo, ARRIVAL, seatAt, isDecorBlocked } from '../data/maps.js';
 
 export const DIRS = {
   up: { dx: 0, dy: -1 },
@@ -7,8 +7,12 @@ export const DIRS = {
   right: { dx: 1, dy: 0 },
 };
 
-export function isWalkable(floor, x, y) {
-  return tileInfo(tileAt(floor, x, y)).walk;
+// backdoor：NPC 老師可以穿過暗門 X
+export function isWalkable(floor, x, y, { backdoor = false } = {}) {
+  if (isDecorBlocked(floor, x, y)) return false;
+  const ch = tileAt(floor, x, y);
+  if (backdoor && ch === 'X') return true;
+  return tileInfo(ch).walk;
 }
 
 // player = { floor, x, y, facing }；回傳新的 player 物件（不修改原本的）
