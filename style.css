@@ -30,7 +30,7 @@ canvas { image-rendering: pixelated; }
 .hud-speed { color: #ff9a9a; font-size: 13px; }
 .offfloor { color: #ffe6a0; font-weight: bold; cursor: pointer; }
 .spacer { flex: 1; }
-#labels-btn { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
+#labels-btn, .help-btn { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
   border: 2px solid #5a5468; border-radius: 6px; padding: 2px 12px; cursor: pointer; }
 #labels-btn[aria-pressed="true"] { border-color: var(--accent); background: #5a3a4e; }
 /* 舞台佔滿剩下的空間；畫面（.screen）的大小與位置由 main.js 的 computeLayout 決定 */
@@ -300,3 +300,13 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 .closed-day { background: #dfeaf6; border: 2px solid #3a5a8a; border-radius: 6px; padding: 8px 12px; margin: 0 0 10px; color: #20324e; }
 .closed-day strong { font-size: 16px; }
 .closed-day p { margin: 4px 0 0; }
+
+/* 操作說明（H）：暫停中的說明視窗 */
+.help-btn { min-width: 30px; font-weight: bold; padding: 2px 8px !important; }
+.panel.help { width: min(640px, calc(100vw - 32px)); text-align: left; font-size: 14px; }
+.panel.help h2 small { font-size: 13px; font-weight: normal; color: #8a7a6a; margin-left: 8px; }
+.panel.help ul { margin: 0; padding-left: 20px; }
+.panel.help li { margin: 3px 0; line-height: 1.5; }
+#help-close { margin-top: 14px; width: 100%; font: inherit; font-weight: bold; font-size: 16px; padding: 8px;
+  color: #fff8ea; background: #8a5a44; border: 0; border-radius: 6px; cursor: pointer; }
+#help-close:hover, #help-close:focus-visible { background: #6d4b3d; outline: 3px solid var(--accent); }

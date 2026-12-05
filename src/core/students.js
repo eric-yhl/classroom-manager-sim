@@ -310,13 +310,22 @@ export function releasePickup(state, studentId) {
   return true;
 }
 
-// 22:00：還在場的學生直接結算、全部離開
+// 22:00：還在場的學生直接結算、全部離開；之後全體在籍學生的滿意度「自然下滑」（新鮮感慢慢消退，停課日不算）
 export function closeDay(state) {
   for (const s of state.today.sessions) {
     if (s.status === 'coming' || s.status === 'seated') applySessionResult(state, s);
     if (s.status !== 'cancelled') s.status = 'done';
   }
   state.npcs = state.npcs.filter(n => n.kind !== 'student');
+  const drift = C.dailyDrift ?? 0;
+  if (drift && !state.today.closed) {
+    for (const st of state.students) {
+      if (st.status !== 'enrolled') continue;
+      st.satisfaction = clamp(st.satisfaction + drift);
+      checkThresholds(state, st);
+    }
+    state.today.stats.drift = drift;
+  }
 }
 
 // ───────── 事件用的工具 ─────────

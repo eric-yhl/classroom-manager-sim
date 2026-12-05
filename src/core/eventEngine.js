@@ -511,8 +511,9 @@ export function rollChance(state, roll, inst = null) {
 
 // ───────── 效果 ─────────
 
+// 事件讓學生滿意度上升的幅度統一乘上 E.positiveScale（平衡用；扣分不變）
 function satFeedback(state, studentId, delta, out) {
-  const r = addSatisfaction(state, studentId, delta);
+  const r = addSatisfaction(state, studentId, delta > 0 ? delta * (E.positiveScale ?? 1) : delta);
   if (!r.delta) return;
   // 跳字畫在學生身上：上課中的，或下課後還在店裡的（P4 在門口等）
   const s = activeSession(state, studentId) ?? state.today?.sessions.find(x => x.studentId === studentId && x.status === 'waiting');
@@ -1507,6 +1508,7 @@ export function purgeWithdrawn(state, out) {
   }
   for (const a of state.appointments) if (studentById(state, a.studentId)?.status !== 'enrolled') a.status = 'cancelled';
   state.appointments = state.appointments.filter(a => a.status === 'booked' || a.status === 'arrived');
+  refreshCallees(state, out); // 颱風通知名單：休會的不用打了
 }
 
 function validate(state, out) {
@@ -1586,6 +1588,8 @@ export function endDayEvents(state) {
   for (const a of state.appointments) if (a.status === 'arrived') a.status = 'cancelled';
   state.appointments = state.appointments.filter(a => a.status === 'booked');
   state.timers = []; // 22:00 所有人都走了
+  // 教室長也下班了：做到一半的動作不會跨過 22:00
+  if (state.player) Object.assign(state.player, { busyUntil: null, busyFrom: null, busyLabel: null });
   if (state.inspection?.status === 'visiting') state.inspection = null;
 }
 

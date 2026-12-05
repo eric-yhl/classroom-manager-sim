@@ -1,6 +1,6 @@
 import { MANAGERS } from './data/characters.js';
 import { MAP_W, MAP_H } from './data/maps.js';
-import { CONFIG } from './data/config.js';
+import { CONFIG, hm } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
 import { visibleLabels } from './core/labels.js';
@@ -96,7 +96,7 @@ const ui = {
 };
 // 會讓遊戲時間暫停的「擋住整個畫面」的頁面。
 // 注意：事件的對話框（之後的階段）不可以放進來——設計文件 §3：對話框開啟時時鐘不暫停。
-const PAUSING_SCREENS = new Set(['summary', 'final', 'title']);
+const PAUSING_SCREENS = new Set(['summary', 'final', 'title', 'help']);
 const DEBUG = params.has('debug');
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
@@ -125,6 +125,56 @@ function toggleInbox() {
   dismissNotice();
   layout();
 }
+// ───────── 操作說明（H 或上方列的「？」）：暫停中的說明視窗 ─────────
+const helpEl = document.getElementById('help');
+function openHelp() {
+  if (!state || ui.modal) return;
+  ui.modal = 'help';
+  helpEl.hidden = false;
+  dismissNotice();
+  document.getElementById('help-close').focus();
+}
+function closeHelp() {
+  if (ui.modal !== 'help') return;
+  ui.modal = null;
+  helpEl.hidden = true;
+  document.activeElement?.blur?.();
+}
+window.addEventListener('keydown', e => {
+  if (!state || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (ui.modal === 'help' && (e.code === 'KeyH' || e.code === 'Escape')) {
+    e.preventDefault();
+    closeHelp();
+  } else if (e.code === 'KeyH' && !ui.modal && !isControlTarget(e)) {
+    e.preventDefault();
+    openHelp();
+  }
+});
+document.getElementById('help-btn').addEventListener('mousedown', e => e.preventDefault());
+document.getElementById('help-btn').addEventListener('click', openHelp);
+document.getElementById('help-close').addEventListener('click', closeHelp);
+
+// ───────── 第一天的教學提示（toast，不擋畫面、不暫停）─────────
+const TUTORIAL = [
+  { minute: hm(14, 0), text: '歡迎！方向鍵／WASD 走路，面對東西按空白鍵互動。按 H（或右上的「？」）看完整說明。' },
+  { minute: hm(14, 6), text: '右邊是本週目標：面談家長、倒垃圾、回數或在籍。M 打開區管的訊息。' },
+  { minute: hm(14, 15), text: '走到 1F 電話旁按空白鍵，可以主動約家長面談（約在 14:00–16:30）。每週要面談 4–5 位。' },
+  { minute: hm(15, 30), text: '週二、週四 19:00 記得倒垃圾：2F 廁所和 1F 的垃圾桶，19:30 前拿到門口。' },
+  { minute: hm(16, 20), text: '16:30 學生開始上課。地圖上的「！」是要處理的事，旁邊的圈圈是剩下的時間。' },
+  { minute: hm(17, 30), text: '對話框開著時時間不會停！先走過去、看清楚再選。J 可以看事件紀錄。' },
+];
+const TUTORIAL_FIRST_EVENT = '「！」出現了：走到旁邊（面對它）按空白鍵處理。在另一層樓的事看上方的提示。';
+function tutorialTick() {
+  if (!state || state.clock.day !== 1 || ui.modal || state.today?.closed) return;
+  ui.tutorialShown ??= new Set();
+  for (const [i, t] of TUTORIAL.entries()) {
+    if (state.clock.minute >= t.minute && !ui.tutorialShown.has(i)) {
+      ui.tutorialShown.add(i);
+      if (state.clock.minute < t.minute + 30) toast(`💡 ${t.text}`, 5200);
+    }
+  }
+}
+
 document.getElementById('inbox-btn').addEventListener('mousedown', e => e.preventDefault());
 document.getElementById('inbox-btn').addEventListener('click', toggleInbox);
 noticeEl.addEventListener('click', () => dismissNotice());
@@ -356,7 +406,7 @@ function beginPlay(s) {
   selectEl.hidden = true;
   playEl.hidden = false;
   hud.reset();
-  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false });
+  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
   ui.toasts.length = 0;
   ui.noticeQueue.length = 0;
   noticeEl.hidden = true;
@@ -678,6 +728,10 @@ function handleEvents(events) {
       if (e.delta < 0 && e.why !== '找藉口溜走') toast(`經理皺起眉頭，在資料夾上寫了什麼……（${e.why}）`, 2600);
     } else if (e.type === 'managerLeft') {
       toast(`經理離開了。評語 ${e.comment > 0 ? '+' : ''}${e.comment}（看訊息匣）`, 3600);
+    } else if (e.type === 'eventSpawned' && e.kind === 'event' && state.clock.day === 1 && !ui.tutorialFirstEvent) {
+      ui.tutorialFirstEvent = true;
+      toast(`！ ${e.title}`, 2000);
+      toast(`💡 ${TUTORIAL_FIRST_EVENT}`, 5200);
     } else if (e.type === 'eventSpawned' && e.kind === 'event') {
       toast(`！ ${e.title}`, 2000);
     } else if (e.type === 'enrolled') {
@@ -758,6 +812,7 @@ function update(now) {
   syncDialog();
   syncRant();
   updateNotice(now);
+  tutorialTick();
 }
 
 function playerEntity(now) {

@@ -25,6 +25,12 @@ for (const profile of profiles) {
     const trD = games.reduce((a, g) => a + g.trashDays, 0);
     const trF = games.reduce((a, g) => a + g.trashFailed, 0);
     console.log(`| ${profile} | ${managerId} | ${N} | ${(to / days).toFixed(2)} | ${q(sc, 0.25)}/${q(sc, 0.5)}/${q(sc, 0.75)} | ${grades} | ${pct(streak, N)} | ${pct(enr, N)} | ${pct(trF, trD)} | ${goDays.length ? (goDays.reduce((a, b) => a + b, 0) / goDays.length).toFixed(1) : '-'} |`);
+    if (process.argv.includes('--parts')) {
+      const avg = k => (games.reduce((a, g) => a + g.scoreParts[k], 0) / N).toFixed(1);
+      const wk = games.flatMap(g => g.weeks);
+      const met = [0, 1, 2, 3].map(c => wk.filter(x => x === c).length).join('/');
+      console.log(`    parts: weekly ${avg('weekly')} enrol ${avg('enrol')} (new ${avg('newStudents')}) sat ${avg('satisfaction')} (avg ${avg('avg')}%) missions ${avg('missions')} comment ${avg('comment')}; weeks met 0/1/2/3 = ${met}; booked/game ${(games.reduce((a, g) => a + g.booked, 0) / N).toFixed(1)}`);
+    }
     if (showDefs) {
       const spawned = {};
       const byDef = {};
