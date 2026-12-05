@@ -17,6 +17,7 @@ export function isInteractKey(code) {
 export function createInput(target = globalThis.window, { isActive = () => true } = {}) {
   const held = [];
   const listeners = new Set();
+  let pressed = null;
 
   target.addEventListener('keydown', e => {
     if (!isActive() || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -24,6 +25,7 @@ export function createInput(target = globalThis.window, { isActive = () => true 
     if (dir) {
       e.preventDefault?.();
       if (!held.includes(dir)) held.push(dir);
+      if (!e.repeat) pressed = dir;
     } else if (isInteractKey(e.code) && !e.repeat) {
       e.preventDefault?.();
       for (const fn of listeners) fn();
@@ -35,10 +37,11 @@ export function createInput(target = globalThis.window, { isActive = () => true 
     const i = held.indexOf(dir);
     if (i >= 0) held.splice(i, 1);
   });
-  target.addEventListener('blur', () => { held.length = 0; });
+  target.addEventListener('blur', () => { held.length = 0; pressed = null; });
 
   return {
     currentDir: () => held[held.length - 1] ?? null,
     onInteract: fn => listeners.add(fn),
+    consumePressed: () => { const d = pressed; pressed = null; return d; },
   };
 }

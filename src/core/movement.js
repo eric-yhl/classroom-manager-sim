@@ -42,3 +42,10 @@ export function interactTarget(player) {
   }
   return target;
 }
+
+// 決定這一格要往哪走。held：目前按住的方向；pressed：上次輪詢後按過的方向；
+// stairLock：剛換樓層時的方向，放開前不再往那個方向走（避免在樓梯上來回彈跳）
+export function pickMoveDir({ held, pressed, stairLock }) {
+  if (stairLock && held === stairLock) return { dir: null, stairLock };
+  return { dir: held ?? pressed ?? null, stairLock: null };
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isWalkable, tryMove, facingTile, interactTarget } from '../src/core/movement.js';
+import { isWalkable, tryMove, facingTile, interactTarget, pickMoveDir } from '../src/core/movement.js';
 
 const at = (floor, x, y, facing = 'down') => ({ floor, x, y, facing });
 
@@ -64,4 +64,35 @@ test('interactTarget names seats by number', () => {
 test('interactTarget returns null for floor and walls', () => {
   assert.equal(interactTarget(at(1, 6, 1, 'up')), null);
   assert.equal(interactTarget(at(1, 9, 1, 'right')), null);
+});
+
+test('pickMoveDir: held wins over pressed', () => {
+  assert.deepEqual(pickMoveDir({ held: 'up', pressed: 'left', stairLock: null }), { dir: 'up', stairLock: null });
+});
+
+test('pickMoveDir: pressed used when nothing held', () => {
+  assert.deepEqual(pickMoveDir({ held: null, pressed: 'left', stairLock: null }), { dir: 'left', stairLock: null });
+});
+
+test('pickMoveDir: null when neither', () => {
+  assert.deepEqual(pickMoveDir({ held: null, pressed: null, stairLock: null }), { dir: null, stairLock: null });
+});
+
+test('pickMoveDir: stairLock equal to held blocks and is kept', () => {
+  assert.deepEqual(pickMoveDir({ held: 'right', pressed: null, stairLock: 'right' }), { dir: null, stairLock: 'right' });
+});
+
+test('pickMoveDir: held differing from lock moves and clears lock', () => {
+  assert.deepEqual(pickMoveDir({ held: 'down', pressed: null, stairLock: 'right' }), { dir: 'down', stairLock: null });
+});
+
+test('pickMoveDir: nothing held clears lock and uses pressed', () => {
+  assert.deepEqual(pickMoveDir({ held: null, pressed: 'up', stairLock: 'right' }), { dir: 'up', stairLock: null });
+});
+
+test('holding right after taking stairs does not bounce back', () => {
+  const after = tryMove(at(1, 5, 11), 'right');
+  assert.equal(after.floor, 2);
+  assert.equal(after.x, 7);
+  assert.equal(pickMoveDir({ held: 'right', pressed: null, stairLock: 'right' }).dir, null);
 });

@@ -103,3 +103,32 @@ test('inactive input ignores keys without preventing default, and works once act
   fakeKey(t, 'keydown', 'Space');
   assert.equal(interacted, 1);
 });
+
+test('consumePressed returns a quick tap once', () => {
+  const t = new EventTarget();
+  const input = createInput(t);
+  fakeKey(t, 'keydown', 'KeyA');
+  fakeKey(t, 'keyup', 'KeyA');
+  assert.equal(input.currentDir(), null);
+  assert.equal(input.consumePressed(), 'left');
+  assert.equal(input.consumePressed(), null);
+});
+
+test('repeat keydown does not set pressed', () => {
+  const t = new EventTarget();
+  const input = createInput(t);
+  fakeKey(t, 'keydown', 'KeyA', true);
+  assert.equal(input.consumePressed(), null);
+});
+
+test('inactive input does not set pressed; blur clears it', () => {
+  const t = new EventTarget();
+  let active = false;
+  const input = createInput(t, { isActive: () => active });
+  fakeKey(t, 'keydown', 'KeyA');
+  assert.equal(input.consumePressed(), null);
+  active = true;
+  fakeKey(t, 'keydown', 'KeyA');
+  t.dispatchEvent(new Event('blur'));
+  assert.equal(input.consumePressed(), null);
+});
