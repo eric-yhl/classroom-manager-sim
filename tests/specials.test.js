@@ -114,6 +114,17 @@ test('A6 blackout: dark until the flashlight is found in storage (survives save/
   assert.ok(!isDark(deserialize(serialize(g))));
 });
 
+test('an event spawned late (debug) still ends at 22:00 – no darkness overnight', () => {
+  const g = quiet(9);
+  runUntil(g, hm(21, 50));
+  const a6 = spawnEvent(g, 'A6');
+  assert.equal(a6.deadlineAbs, absMinute(1, CONFIG.time.dayEnd));
+  while (!g.clock.ended) stepGame(g, 250, { speed: 40 });
+  assert.ok(!isDark(g) && !roachesActive(g));
+  advanceDay(g);
+  assert.ok(!isDark(g) && !roachesActive(g));
+});
+
 test('A6 blackout ignored: it times out, the lights come back, and nothing stays dark overnight', () => {
   const g = quiet(8);
   runUntil(g, hm(20));

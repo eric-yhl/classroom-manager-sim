@@ -1032,7 +1032,8 @@ export function createInstance(state, defId, bind = {}, opts = {}) {
     deadline = def.timeoutMinutes === 'dayEnd'
       ? absMinute(state.clock.day, T.dayEnd)
       : ceilTo(now + def.timeoutMinutes, E.checkEveryMinutes);
-    if (def.endsWithDay) deadline = Math.min(deadline, absMinute(state.clock.day, T.dayEnd));
+    // 事件（不是系統任務）一定在當天結束：就算很晚才產生（除錯、強制產生），也不會帶著停電、蟑螂過夜
+    if (def.endsWithDay || def.kind === 'event') deadline = Math.min(deadline, absMinute(state.clock.day, T.dayEnd));
   }
   const inst = {
     id: `e${++state.events.seq}`, defId, kind: def.kind, bind: { ...bind },

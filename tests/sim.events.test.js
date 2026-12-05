@@ -8,6 +8,9 @@ import { computeScore, gradeOf, goalProgress, isTrashDay } from '../src/core/goa
 import { rantPrompt, answerRant, clampComment } from '../src/core/managerVisit.js';
 import { missionBonus, activeMissions } from '../src/core/missions.js';
 import { CONFIG } from '../src/data/config.js';
+import { EVENTS } from '../src/data/events.js';
+
+const EVENT_IDS = EVENTS.map(e => e.id);
 
 function bot(state) {
   // 經理來碎碎念：乖乖聽完（不忙的時候）
@@ -221,4 +224,26 @@ test('balance probe: bot scores over several seeds', t => {
     assert.ok(g.finished);
   }
   for (const r of rows) t.diagnostic(r);
+});
+
+test('bot runs over a handful of seeds see all 41 events; a run with a typhoon closure is identical at 60 and 30 fps', t => {
+  const seen = new Set();
+  let typhoonSeed = null;
+  let seeds = 0;
+  for (let seed = 101; seed <= 130 && (seen.size < EVENT_IDS.length || typhoonSeed == null); seed++) {
+    const { g } = play(250, { seed });
+    seeds++;
+    for (const [id, n] of Object.entries(g.events.gameCounts)) if (n && EVENT_IDS.includes(id)) seen.add(id);
+    if (typhoonSeed == null && g.closedDays.length) typhoonSeed = seed;
+  }
+  const missing = EVENT_IDS.filter(id => !seen.has(id));
+  t.diagnostic(`${seeds} seeds cover ${seen.size}/41 events; first typhoon in seed ${typhoonSeed}`);
+  assert.deepEqual(missing, []);
+  assert.ok(typhoonSeed != null, 'a natural typhoon happened');
+  const a = play(1000 / 60, { seed: typhoonSeed });
+  const b = play(1000 / 30, { seed: typhoonSeed });
+  assert.ok(a.g.closedDays.length);
+  assert.equal(b.ending, a.ending);
+  assert.deepEqual(b.days, a.days);
+  assert.deepEqual(b.g.closedDays, a.g.closedDays);
 });
