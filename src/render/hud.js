@@ -251,7 +251,7 @@ export function createHud(doc = document) {
         kpis.append(k);
       }
       summaryBody.append(kpis);
-      if (st.drift) summaryBody.append(el('p', 'muted', `日子久了，學生的新鮮感慢慢下降：全體在籍學生 ${signed(st.drift)}%（已算在上面的平均裡）。`));
+      if (st.drift) summaryBody.append(el('p', 'muted', `日子久了，學生的新鮮感慢慢下降：滿意度 ${CONFIG.students.driftFloor}% 以上的學生 ${signed(st.drift)}%（已算在上面的平均裡）。`));
 
       // 本週目標（§8）
       const prog = goalProgress(state);

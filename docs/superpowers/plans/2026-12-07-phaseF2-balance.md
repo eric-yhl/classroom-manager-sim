@@ -56,6 +56,45 @@
 
 啟動（serve.ps1）、網址、操作、規則摘要、除錯參數、測試。
 
+## 實作紀錄
+
+**修正（F2-A）**
+- 期限（`events.js`）：T1 30→40、S3 15→20、S4 25→45（影印路線跨樓層）、S5 20→25、S6 25→45、S7 30→45、S8 25→45、
+  P1 10→15（沒接 −10→−7）、P2 25→30、P7 20→25、P8 20→40、P9 20→30、A4 30→35、G6 20→25、G8 10→15。
+  S7 在座位那一步就讓學生走到門口；P8 找到人之後多一個「現在就打給你媽」直接結束。
+- `trigger.endBuffer`：要學生坐在座位上的事件，離下課不到 `CONFIG.events.studentEndBuffer`（15）分鐘就不觸發；
+  多步驟的 S4 40、S5 25、S6 30、S7 20、S8 40、P8 20。下課就視同逾時，太晚觸發一定來不及。
+- `tests/phaseF2.test.js` 的 solo 測試：41 個事件 × 3 個時間 × 3 個出發點 × 2 個種子，平均玩家（1 秒／2 秒）、
+  「最完整的處理」與「期望值」兩種選法都一定做得完。
+- A5：`unhandledVisible` 只算事件＋60 分鐘內到期的系統任務（`specials.districtTaskWindow`），對方還沒走到的不算；
+  同一個檢查點到期的，`resolveOnTimeout` 的最後結算。
+- 颱風週：`state.closedSessions[天]`（宣布停課時記下那天原本排的堂數），`goalProgress` 的回數目標扣掉，
+  HUD 與週一訊息顯示「（停課 −N）」。
+- 加分任務：`openWindowDays` 跳過停課日（M1、M10 的抽題條件）；`cancelImpossibleMissions`：停課讓 M10／M1 做不到 →
+  `status: 'cancelled'`（不算失敗、不算分），訊息匣說明；期限內還有 ≥ 2 小時工作時間就補發一題（`replaces`，同一個期限、同一個發放日名額）。
+- 小問題：P6 `notNearTrash`（倒垃圾日 18:30–19:30 不觸發）；T2 `drainFrom: 'slotStart'` 與 `bind.slot`；
+  S7 `onClassEnd`（在門口等家長時下課 → 圓滿結束）、P8 回電那一步 `afterClass`；
+  廁所不能用（A4 進行中或貼了故障）→ S5／P8 躲到書櫃後面（`SPOTS.hideout`、`{hide}`）；
+  `interactionAt`：面前的事件 > 面前等人中的事件（提示）> 整層 > 全館，電話選單不列全館事件，上方「！全館」可以點；
+  停課日結算列出當天的區管訊息；颱風通知名單每個檢查點、有人休會時重算；22:00 教室長不再忙。
+- 18:50 倒垃圾提醒（`goals.trashReminder`）；倒垃圾進行中同時最多 2 件事件（`events.maxActiveDuringTrash`）。
+- F1 計畫裡沒有實作的 `notGlobalFlag`、`studentWaiting`、`outlivesClass` 已從 F1 計畫移除（加註）。
+- `SAVE_VERSION` 6 → 7。
+
+**平衡（F2-B）**：新的數值都在 `config.js`／`events.js`／`tasks.js`／`characters.js`
+- 滿意度：`students.sessionGain` 2→1、`students.dailyDrift` −1（每天 22:00，滿意度 ≥ `driftFloor` 60% 的學生；結算畫面有一行說明）、
+  `events.positiveScale` 0.5（事件讓滿意度上升的幅度減半，扣分不變）。
+- 事件頻率：`events.perDayScale` 1.25。
+- 招生：G1 perDay 0.4→0.2、介紹成功率 0.5→0.25；G6 0.12→0.1、0.45→0.3；G2 0.12→0.1；G3 0.65→0.45。
+- 角色：女 安撫 +20%→+15%、面談 +15%→+5%（招生的擲骰變難之後，+15% 的相對優勢太大：平均玩家女比男高 6 分）；男 安撫 −15%→−10%（選角畫面文字同步，測試檢查一致）。
+- 沒打電話約面談：−3 → −1（`meetings.callTimeoutPenalty`；主要影響完全不玩的人，讓 Game Over 落在第 12–16 天）。
+- 倒垃圾地圖與 19:00–19:30 不變（平均玩家失敗率約 20%，低於 40% 的門檻）。
+
+**機器人**（`tests/helpers/humanBot.js`）：BFS 真實距離、每秒 6 格（男 +15%）、換目標反應時間、每個對話框閱讀時間（電話選單多 0.5 次）；
+倒垃圾最優先、做到一半的事先做完、其他依期限；面談數落後時空檔到電話主動約（今天 16:00 前或明天、不約到下週）；
+對方還在走過來時先走到他要去的地方等（等的時候有別的事就先去處理）；區管巡店只在還有看得到的事時陪同；
+選項用期望值（擲骰、後面還要走幾段、剩下的時間夠不夠、P6 在倒垃圾前會被抓住…）。
+
 ## 平衡前後對照
 
 （實作完成後填入）
