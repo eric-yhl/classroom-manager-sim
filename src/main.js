@@ -1,7 +1,7 @@
 import { MANAGERS } from './data/characters.js';
 import { START, MAP_W, MAP_H } from './data/maps.js';
 import { CONFIG } from './data/config.js';
-import { tryMove, interactTarget } from './core/movement.js';
+import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { createInput } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { drawFloor, TILE_PX } from './render/mapRenderer.js';
@@ -14,8 +14,12 @@ const ctx = canvas.getContext('2d');
 canvas.width = MAP_W * TILE_PX;
 canvas.height = MAP_H * TILE_PX + TOP_MARGIN;
 
-const input = createInput(window, { isActive: () => game !== null });
 let game = null;
+const input = createInput(window, { isActive: () => game !== null });
+const floorLabelEl = document.getElementById('floor-label');
+const toastEl = document.getElementById('toast');
+let lastFloorText = '';
+let lastToastText = null;
 
 function setupSelect() {
   for (const [id, m] of Object.entries(MANAGERS)) {
@@ -42,6 +46,7 @@ function start(id) {
     player: { ...START, facing: 'down' },
     anim: null,
     toast: null,
+    stairLock: null,
   };
   document.getElementById('select').hidden = true;
   document.getElementById('play').hidden = false;
@@ -60,13 +65,17 @@ function update(now) {
   if (!game) return;
   if (game.anim && now >= game.anim.end) game.anim = null;
   if (game.anim) return;
-  const dir = input.currentDir();
+  const pressed = input.consumePressed();
+  const pick = pickMoveDir({ held: input.currentDir(), pressed, stairLock: game.stairLock });
+  game.stairLock = pick.stairLock;
+  const dir = pick.dir;
   if (!dir) return;
   const before = game.player;
   const after = tryMove(before, dir);
   game.player = after;
   const sameFloorMove = after.floor === before.floor && (after.x !== before.x || after.y !== before.y);
   const floorChanged = after.floor !== before.floor;
+  if (floorChanged) game.stairLock = dir;
   if (sameFloorMove || floorChanged) {
     const dur = 1000 / (CONFIG.walkTilesPerSecond * game.manager.traits.speedMult);
     // 換層時不做補間，只等同樣的時間，避免按住方向鍵時連續換層
@@ -102,13 +111,20 @@ function render(now) {
     Math.round(x * TILE_PX), Math.round(y * TILE_PX) - (spriteH - TILE_PX) - bob);
   ctx.restore();
 
-  document.getElementById('floor-label').textContent = `${p.floor}F`;
-  const toastEl = document.getElementById('toast');
-  if (game.toast && now < game.toast.until) {
-    toastEl.textContent = game.toast.text;
-    toastEl.hidden = false;
-  } else {
-    toastEl.hidden = true;
+  const floorText = `${p.floor}F`;
+  if (floorText !== lastFloorText) {
+    floorLabelEl.textContent = floorText;
+    lastFloorText = floorText;
+  }
+  const toastText = game.toast && now < game.toast.until ? game.toast.text : null;
+  if (toastText !== lastToastText) {
+    if (toastText === null) {
+      toastEl.hidden = true;
+    } else {
+      toastEl.textContent = toastText;
+      toastEl.hidden = false;
+    }
+    lastToastText = toastText;
   }
 }
 
