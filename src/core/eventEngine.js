@@ -7,6 +7,7 @@
 import { CONFIG } from '../data/config.js';
 import { EVENTS } from '../data/events.js';
 import { TASKS } from '../data/tasks.js';
+import { MISSIONS } from '../data/missions.js';
 import { MANAGERS } from '../data/characters.js';
 import { APPLICANT_NAMES } from '../data/names.js';
 import { FLOORS, MAP_W, MAP_H, TILES, ARRIVAL, seats } from '../data/maps.js';
@@ -16,11 +17,13 @@ import { npcDrawPos } from './npc.js';
 import { weekdayIndexOf, isLastDay, formatTime, slotAt } from './clock.js';
 import {
   studentById, activeSession, addSatisfaction, enrollStudent, canEnroll, addWeeklySession, canAddSession,
-  withdraw, rescheduleOverflow, todayLoad, seatSpot, npcId as studentNpcId, inClass,
+  withdraw, rescheduleOverflow, todayLoad, seatSpot, npcId as studentNpcId, inClass, projectedSatisfaction,
 } from './students.js';
 import { teacherById, presentTeachers, removeFromStaff, slotCapacity, wantsUpstairs } from './teachers.js';
 import { spawnVisitor, sendTo, sendOut, npcById, SPOTS, hasArrived, travelMinutes } from './visitors.js';
 import { isTrashDay, trashRecord, setTrashStatus } from './goals.js';
+import { completeMissionByInst } from './missions.js';
+import { tally } from './tally.js';
 
 const E = CONFIG.events;
 const M = CONFIG.meetings;
@@ -37,6 +40,10 @@ function normalize(def, kind) {
 export const DEFS = new Map([
   ...EVENTS.map(d => [d.id, normalize(d, 'event')]),
   ...TASKS.map(d => [d.id, normalize(d, 'task')]),
+  // 加分任務（§9.1）有動作的那幾個：期限由 core/missions.js 決定（建立時傳 deadlineAbs）
+  ...MISSIONS.filter(m => m.instance).map(m => [m.id, normalize({
+    id: m.id, category: 'mission', timeoutMinutes: 0, tags: [], ...m.instance,
+  }, 'mission')]),
 ]);
 export const defOf = inst => DEFS.get(inst.defId);
 export const stepOf = inst => defOf(inst).steps.find(s => s.id === inst.step);
@@ -89,6 +96,11 @@ export function stepLocation(state, inst) {
   const b = inst.bind;
   switch (loc.kind) {
     case 'seat': {
+      if (loc.pick) { // M1：任何一位符合條件、正在上課的學生座位
+        const tiles = pickSeats(state, inst).map(s => seatSpot(s.seat).seat);
+        if (!tiles.length) return { kind: 'seat', floor: null, tiles: [] };
+        return { kind: 'seat', floor: 2, x: tiles[0].x, y: tiles[0].y, tiles };
+      }
       const sp = seatSpot(b.seat);
       return { kind: 'seat', floor: 2, x: sp.seat.x, y: sp.seat.y, tiles: [sp.seat] };
     }
@@ -120,7 +132,7 @@ export function stepLocation(state, inst) {
 
 export function locationLabel(state, inst) {
   const loc = stepOf(inst).location ?? { kind: 'global' };
-  if (loc.kind === 'seat') return `2F 座位${inst.bind.seat}`;
+  if (loc.kind === 'seat') return loc.pick ? `2F 滿意度 ≥${CONFIG.missions.happyAt}% 的學生` : `2F 座位${inst.bind.seat}`;
   if (loc.kind === 'tile') {
     return pendingTargets(inst, loc).map(t => `${tileTargets(t)[0].floor}F ${LOCATION_NAMES[t] ?? t}`).join('／') || '—';
   }
@@ -209,6 +221,10 @@ export function fmt(state, inst, text) {
       case 'bookToday': return bt.today ? formatTime(bt.today) : '';
       case 'bookTomorrow': return bt.tomorrow ? formatTime(bt.tomorrow) : '';
       case 'tomorrowWord': return tomorrowWord(state);
+      case 'happy': {
+        const s = facedPick(state, inst) ?? pickSeats(state, inst)[0];
+        return (s && studentById(state, s.studentId)?.name) ?? '學生';
+      }
       case 'trashLeft': {
         const left = pendingTargets(inst, { target: ['trashWC', 'trash1F'], skipFlagged: true });
         return left.map(t => `${tileTargets(t)[0].floor}F ${LOCATION_NAMES[t]}`).join('、') || '沒有了';
@@ -235,6 +251,25 @@ function boundSet(state, key) {
 // 邏輯上坐在座位上的學生（看時間，不看 NPC 在畫面上的位置 → 跟畫面更新頻率無關）
 function seatedSessions(state) {
   return (state.today?.sessions ?? []).filter(s => inClass(state, s));
+}
+
+// M1：正在上課、滿意度 ≥ 90%、這次任務還沒問過的學生
+function pickSeats(state, inst) {
+  return seatedSessions(state).filter(s => {
+    const st = studentById(state, s.studentId);
+    return st && projectedSatisfaction(state, st) >= CONFIG.missions.happyAt && !inst.flags[`asked${s.studentId}`];
+  });
+}
+
+// 教室長面前那個座位的學生（要在 pickSeats 裡）
+function facedPick(state, inst) {
+  const p = state.player;
+  if (p?.floor !== 2) return null;
+  const f = facingTile(p);
+  return pickSeats(state, inst).find(s => {
+    const t = seatSpot(s.seat).seat;
+    return t.x === f.x && t.y === f.y;
+  }) ?? null;
 }
 
 function teacherNpc(state, id) {
@@ -306,6 +341,7 @@ export const CONDITIONS = {
   overflow: state => T.slots.some(s => state.clock.minute < s.start
     && todayLoad(state, s.id) > slotCapacity(state, state.clock.day, s.id)),
   hasFlag: (state, inst, arg) => !!inst.flags[arg],
+  happyCandidate: (state, inst) => pickSeats(state, inst).length > 0,
   notFlag: (state, inst, arg) => !inst.flags[arg],
 };
 
@@ -396,6 +432,7 @@ export const EFFECTS = {
     }
   },
   interviewsDone(ctx, n) {
+    for (let i = 0; i < n; i++) tally(ctx.state, 'interviews');
     ctx.state.week.interviewsDone += n;
     ctx.state.interviewsTotal = (ctx.state.interviewsTotal ?? 0) + n;
   },
@@ -487,13 +524,25 @@ export const EFFECTS = {
   trashDone(ctx) {
     const { state, inst } = ctx;
     const day = inst.bind.day ?? state.clock.day;
-    setTrashStatus(state, day, 'done', doneAt(state) - absMinute(day, 0));
+    const minute = doneAt(state) - absMinute(day, 0);
+    setTrashStatus(state, day, 'done', minute);
+    tally(state, 'trash', { day, minute }); // M10：親自倒完（停課自動完成不經過這裡）
     ctx.out.push({ type: 'trashDone', day });
   },
   trashFailed(ctx) {
     const { state, inst } = ctx;
     setTrashStatus(state, inst.bind.day ?? state.clock.day, 'failed');
     EFFECTS.allSeatedSatisfaction(ctx, CONFIG.goals.trashFailPenalty);
+  },
+  // ── 加分任務（§9.1）──
+  missionDone(ctx) { completeMissionByInst(ctx.state, ctx.inst.id, doneAt(ctx.state), ctx.out); },
+  // M1：邀請面前的學生（機器人沒有面對誰時，挑第一位符合的）
+  inviteHappy(ctx) {
+    const s = facedPick(ctx.state, ctx.inst) ?? pickSeats(ctx.state, ctx.inst)[0];
+    ctx.inst.bind.happyId = s?.studentId ?? null;
+  },
+  refusedHappy(ctx) {
+    if (ctx.inst.bind.happyId != null) ctx.inst.flags[`asked${ctx.inst.bind.happyId}`] = true;
   },
   // ── onStart 用 ──
   visitor(ctx, { look, spot }) {
@@ -567,7 +616,7 @@ function collectBin(state, inst, which, out) {
 export function refreshInspectionTrash(state) {
   const ins = state.inspection;
   if (!ins || ins.flags.trash) return;
-  const from = absMinute(ins.announcedDay, CONFIG.inspection.trashFrom);
+  const from = absMinute(prepDayOf(ins), CONFIG.inspection.trashFrom);
   const to = absMinute(ins.day, ins.minute);
   const ok = BINS.every(b => state.bins?.[b] != null && state.bins[b] >= from - 1e-9 && state.bins[b] <= to + 1e-9);
   if (ok) ins.flags.trash = true;
@@ -648,13 +697,15 @@ function finish(state, inst, outcome, text, out) {
   cleanup(state, inst);
   const def = defOf(inst);
   if (!inst.ephemeral) pushHistory(state, { title: titleOf(state, inst), text: text ?? '', outcome, kind: def.kind });
-  out?.push({ type: outcome === 'timeout' ? 'eventTimeout' : 'eventResolved', id: inst.id, title: titleOf(state, inst), text: text ?? '', at: nowAbs(state) });
+  out?.push({ type: outcome === 'timeout' ? 'eventTimeout' : 'eventResolved', id: inst.id, kind: def.kind, title: titleOf(state, inst), text: text ?? '', at: nowAbs(state) });
 }
 
 function timeout(state, inst, out) {
   const def = defOf(inst);
   const ot = def.onTimeout ?? {};
   const text = fmt(state, inst, ot.text ?? '時間到了，事情不了了之。');
+  // 加分任務 M2、M11 與經理查店看的「逾時」：事件與系統任務（玩家自己開的預約、加分任務本身不算）
+  if (!inst.ephemeral && def.kind !== 'mission') tally(state, 'timeouts', { defId: inst.defId, id: inst.id });
   applyEffects(state, inst, ot.effects, { out });
   finish(state, inst, 'timeout', text, out);
 }
@@ -700,6 +751,9 @@ export function choose(state, instId, index, opts = {}) {
   }
   applyEffects(state, inst, c.effects, { soothe, rng, out });
   applyEffects(state, inst, branch?.effects, { soothe, rng, out });
+  // M8：成功安撫一位學生（soothe 的選項、擲骰沒失敗、對學生的滿意度效果是正的）
+  const satGain = (c.effects?.targetSatisfaction ?? 0) + (branch?.effects?.targetSatisfaction ?? 0);
+  if (soothe && inst.bind.studentId != null && success !== false && satGain > 0) tally(state, 'soothes', { studentId: inst.bind.studentId });
   purgeWithdrawn(state, out); // 選項的效果讓學生休會了 → 跟他有關的事件收掉
   const text = fmt(state, inst, branch?.text ?? c.result ?? '');
   const next = branch?.next ?? c.next ?? null;
@@ -868,26 +922,66 @@ export function appointmentDone(state, apptId, missed) {
   }
 }
 
+// 訪查前一天（「垃圾」旗標從這天 19:00 算）。訪查因為經理來訪往後移時，跟著移動。
+export const prepDayOf = ins => ins.prepDay ?? ins.announcedDay;
+
+// 經理來訪那天不訪查（§9.2）：往後移到下一個工作天
+export function managerBlocks(state, day) {
+  const m = state.manager;
+  return !!m && m.status === 'scheduled' && m.day === day;
+}
+
 function scheduleInspection(state, out) {
   if (state.inspection || isLastDay(state.clock)) return;
   const C = CONFIG.inspection;
-  const day = state.clock.day + 1; // 下一個工作天（天數只算工作天，週五的下一天就是下週一）
-  state.inspection = { day, minute: C.minute, announcedDay: state.clock.day, flags: { poster: false, trash: false, toilet: false }, status: 'scheduled', trashSpawned: false };
+  let day = state.clock.day + 1; // 下一個工作天（天數只算工作天，週五的下一天就是下週一）
+  if (managerBlocks(state, day)) day += 1;
+  if (day > T.totalDays) return;
+  state.inspection = { day, minute: C.minute, announcedDay: state.clock.day, prepDay: day - 1, flags: { poster: false, trash: false, toilet: false }, status: 'scheduled', trashSpawned: false };
   const deadlineAbs = absMinute(day, C.minute);
   createInstance(state, 'prepPoster', {}, { deadlineAbs, out });
   createInstance(state, 'prepToilet', {}, { deadlineAbs, out });
   refreshInspectionTrash(state); // 今天 19:00 後已經倒過垃圾了
-  out.push({ type: 'notice', text: `明天（第${day}天）${formatTime(C.minute)} 訪查：整理海報區、打掃廁所、19:00 後倒垃圾。` });
+  out.push({
+    type: 'notice',
+    text: day === state.clock.day + 1
+      ? `明天（第${day}天）${formatTime(C.minute)} 訪查：整理海報區、打掃廁所、19:00 後倒垃圾。`
+      : `第${day}天 ${formatTime(C.minute)} 訪查（明天經理要來，訪查排在後天）：整理海報區、打掃廁所、前一天 19:00 後倒垃圾。`,
+  });
 }
+
+// 已經排好的訪查改到另一天（經理來訪撞期）：準備任務的期限、垃圾旗標的時間窗一起移動
+export function rescheduleInspection(state, day, out = []) {
+  const ins = state.inspection;
+  if (!ins || ins.status !== 'scheduled') return false;
+  if (day > T.totalDays) {
+    state.inspection = null;
+    state.events.active = state.events.active.filter(i => !PREP_TASKS.includes(i.defId));
+    out.push({ type: 'notice', text: '訪查取消了。' });
+    return true;
+  }
+  ins.day = day;
+  ins.prepDay = day - 1;
+  ins.flags.trash = false;
+  ins.trashSpawned = false;
+  const deadlineAbs = absMinute(day, ins.minute);
+  for (const i of state.events.active) if (PREP_TASKS.includes(i.defId)) i.deadlineAbs = deadlineAbs;
+  // 已經開著的倒垃圾準備任務留著（期限跟著移）；垃圾旗標重新從新的前一天 19:00 算
+  state.events.active = state.events.active.filter(i => i.defId !== 'prepTrash' || nowAbs(state) >= absMinute(ins.prepDay, CONFIG.inspection.trashFrom));
+  refreshInspectionTrash(state);
+  out.push({ type: 'notice', text: `訪查改到第${day}天 ${formatTime(ins.minute)}。` });
+  return true;
+}
+const PREP_TASKS = ['prepPoster', 'prepToilet', 'prepTrash'];
 
 function inspectionTick(state, minute, out) {
   const ins = state.inspection;
   if (!ins) return;
   const C = CONFIG.inspection;
-  if (!ins.trashSpawned && nowAbs(state) >= absMinute(ins.announcedDay, C.trashFrom) && nowAbs(state) < absMinute(ins.day, ins.minute)) {
+  if (!ins.trashSpawned && nowAbs(state) >= absMinute(prepDayOf(ins), C.trashFrom) && nowAbs(state) < absMinute(ins.day, ins.minute)) {
     // 訪查前一天剛好是倒垃圾日：倒垃圾就同時滿足，不另外產生整理任務（§7.2）；
     // 倒垃圾還在進行就先等，沒趕上（或停課自動完成、沒清垃圾桶）才補一個整理任務，讓垃圾旗標還拿得到
-    const rec = isTrashDay(ins.announcedDay) ? trashRecord(state, ins.announcedDay) : null;
+    const rec = isTrashDay(prepDayOf(ins)) ? trashRecord(state, prepDayOf(ins)) : null;
     if (rec?.status !== 'pending') {
       ins.trashSpawned = true;
       if (!ins.flags.trash) createInstance(state, 'prepTrash', {}, { deadlineAbs: absMinute(ins.day, ins.minute), out });

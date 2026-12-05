@@ -6,7 +6,7 @@ import { TASKS } from '../src/data/tasks.js';
 import { DEFS, EFFECT_KEYS, REQUIRES, CONDITIONS, tileTargets } from '../src/core/eventEngine.js';
 import { SPOTS } from '../src/core/visitors.js';
 
-const CATEGORIES = new Set(['teacher', 'student', 'parent', 'admin', 'lucky', 'task']);
+const CATEGORIES = new Set(['teacher', 'student', 'parent', 'admin', 'lucky', 'task', 'mission']);
 const KINDS = new Set(['seat', 'tile', 'npc', 'floor', 'global']);
 const PHASE_C = ['T1', 'T3', 'T4', 'S1', 'S4', 'S5', 'S9', 'P1', 'P2', 'A1', 'A3', 'G1'];
 
@@ -73,6 +73,7 @@ test('every event/task has the required fields and valid references', () => {
 
 test('seat-located events require a seated student', () => {
   for (const def of DEFS.values()) {
-    if (def.steps.some(s => s.location.kind === 'seat')) assert.ok(def.trigger?.requires?.includes('studentSeated'), def.id);
+    // 加分任務 M1 的座位是「任何一位符合條件的學生」（location.pick），不綁定學生
+    if (def.steps.some(s => s.location.kind === 'seat' && !s.location.pick)) assert.ok(def.trigger?.requires?.includes('studentSeated'), def.id);
   }
 });

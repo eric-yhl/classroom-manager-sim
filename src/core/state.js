@@ -7,11 +7,14 @@ import { createClock, advanceMinutes, gameMinutesFor, nextDay, isLastDay, weekOf
 import { stepNpc, retryPath } from './npc.js';
 import { createStudents, buildSchedule, rebalanceSchedule, planDay, updateStudents, closeDay } from './students.js';
 import { createTeachers, buildRoster, planStaff, spawnTeachers, updateTeachers } from './teachers.js';
-import { createEventState, tickEvents, endDayEvents, dropEphemeral } from './eventEngine.js';
+import { createEventState, tickEvents, endDayEvents, dropEphemeral, createInstance } from './eventEngine.js';
 import { updateVisitors, npcSpeed } from './visitors.js';
 import { startWeekGoals, evaluateWeek, finishGame, gameOverReason, avgSatisfaction } from './goals.js';
+import { createMissionState, issueMission, missionsTick } from './missions.js';
+import { planManagerVisit, startManagerDay, managerTick } from './managerVisit.js';
+import { missionById } from '../data/missions.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
@@ -54,7 +57,10 @@ export function createGame({ managerId, seed = 1 }) {
     inbox: [], // 區管的訊息（§9.1）
     inboxRead: 0, // 訊息匣已讀到第幾則
     bins: { trashWC: null, trash1F: null }, // 兩個垃圾桶最後清空的絕對分鐘（A1 訪查的垃圾旗標）
-    bonus: { missions: 0, comment: 0 }, // 加分任務、經理評語（Phase E）
+    bonus: { missions: 0, comment: 0 }, // 加分任務（最多 +10）、經理評語（−3..+3）
+    missions: createMissionState(), // 區管加分任務（§9.1）：抽過的、紀錄
+    manager: planManagerVisit(seed), // 經理查店（§9.2）
+    tally: {}, // 逾時、安撫、面談、入會、倒垃圾的紀錄（core/tally.js）
     pendingGameOver: null, // 週五結算時決定：按繼續後提早結束
     ending: null, // 結局 { kind, reason, grade, score, ... }
     interviewsTotal: 0,
@@ -90,6 +96,16 @@ export function startDay(state) {
   state.today.staff = planStaff(state, sessions);
   state.npcs = spawnTeachers(state);
   state.player = newPlayer();
+  // 訊息匣的順序：週目標 → 加分任務 → 經理查店（M11）
+  beginMission(state);
+  startManagerDay(state);
+}
+
+// 發一個加分任務（單數天 14:00；forcedId：測試／除錯直接指定），有動作的任務建立實例
+export function beginMission(state, forcedId = null) {
+  const rec = issueMission(state, forcedId);
+  if (rec && missionById(rec.id)?.instance) rec.instId = createInstance(state, rec.id, {}, { deadlineAbs: rec.deadlineAbs }).id;
+  return rec;
 }
 
 // busyUntil：選項的 costMinutes，教室長在原地處理到這個遊戲分鐘（§3），期間不能移動，時鐘照走
@@ -148,6 +164,11 @@ function subStep(state, minutes, events, checkpoint) {
     closeDay(state);
     state.npcs = [];
     state.today.ended = true;
+  }
+  // 經理查店、加分任務的判定（檢查點上；22:00 在當天收尾之後，逾時都算進去了）
+  if (checkpoint !== null) {
+    events.push(...managerTick(state, checkpoint));
+    events.push(...missionsTick(state));
   }
   // 週五 22:00：先評價這一週（就算同時提早結束，最後一週也算進統計）
   if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {

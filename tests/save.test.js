@@ -20,9 +20,9 @@ const throwing = {
   removeItem() { throw new Error('SecurityError'); },
 };
 
-test('save version is 4', () => {
-  assert.equal(SAVE_VERSION, 4);
-  assert.equal(createGame({ managerId: 'female', seed: 1 }).version, 4);
+test('save version is 5 (phase E: missions, manager, tally)', () => {
+  assert.equal(SAVE_VERSION, 5);
+  assert.equal(createGame({ managerId: 'female', seed: 1 }).version, 5);
 });
 
 test('save after the summary, load restores the next day at 14:00 with no blocking screen', () => {
@@ -50,13 +50,13 @@ test('no save / cleared save', () => {
 test('old versions and corrupt saves are ignored with an error code', () => {
   const st = memStorage();
   const g = createGame({ managerId: 'female', seed: 2 });
-  st.setItem(SAVE_KEY, JSON.stringify({ ...JSON.parse(serialize(g)), version: 3 }));
-  assert.deepEqual(loadGame(st), { error: 'version', version: 3 });
-  st.setItem(SAVE_KEY, '{"version":4,"clock":');
+  st.setItem(SAVE_KEY, JSON.stringify({ ...JSON.parse(serialize(g)), version: 4 }));
+  assert.deepEqual(loadGame(st), { error: 'version', version: 4 });
+  st.setItem(SAVE_KEY, '{"version":5,"clock":');
   assert.deepEqual(loadGame(st), { error: 'corrupt' });
   st.setItem(SAVE_KEY, 'null');
   assert.deepEqual(loadGame(st), { error: 'corrupt' });
-  st.setItem(SAVE_KEY, JSON.stringify({ version: 4, clock: { day: 3 } }));
+  st.setItem(SAVE_KEY, JSON.stringify({ version: 5, clock: { day: 3 } }));
   assert.deepEqual(loadGame(st), { error: 'corrupt' });
   assert.equal(savePreview(st).error, 'corrupt');
 });

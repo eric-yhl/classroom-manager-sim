@@ -5,8 +5,13 @@ import { createGame, stepGame, advanceDay, serialize, deserialize } from '../src
 import { availableChoices, choose, isBusy, nowAbs, DEFS, startTask, bookableStudents, cancelEvent } from '../src/core/eventEngine.js';
 import { enrolledCount } from '../src/core/students.js';
 import { computeScore, gradeOf, goalProgress } from '../src/core/goals.js';
+import { rantPrompt, answerRant, clampComment } from '../src/core/managerVisit.js';
+import { missionBonus, activeMissions } from '../src/core/missions.js';
+import { CONFIG } from '../src/data/config.js';
 
 function bot(state) {
+  // 經理來碎碎念：乖乖聽完（不忙的時候）
+  if (rantPrompt(state) && !isBusy(state)) answerRant(state, 'listen');
   for (const inst of [...state.events.active].sort((a, b) => a.deadlineAbs - b.deadlineAbs)) {
     if (isBusy(state)) return;
     if (!state.events.active.includes(inst)) continue;
@@ -58,6 +63,28 @@ function checkInvariants(g, where) {
     const n = g.today.sessions.filter(s => s.slot === slot && s.status !== 'cancelled').length;
     assert.ok(n <= 15, `${where}: slot ${slot} over 15 seats`);
   }
+  // 加分任務（§9.1）與經理查店（§9.2）
+  assert.equal(g.bonus.missions, missionBonus(g), `${where}: mission bonus`);
+  assert.ok(g.bonus.missions >= 0 && g.bonus.missions <= CONFIG.score.missionsMax);
+  assert.ok(g.bonus.comment >= -3 && g.bonus.comment <= 3, `${where}: comment`);
+  const act = activeMissions(g);
+  assert.ok(act.filter(h => h.id !== 'M11').length <= 1, `${where}: one regular mission at a time`);
+  for (const h of act) assert.ok(h.deadlineAbs > now - 1e-9, `${where}: ${h.id} active past its deadline`);
+  for (const h of g.missions.history) {
+    if (h.status !== 'active' && h.id !== 'M11') {
+      const inst = g.events.active.find(i => i.id === h.instId);
+      assert.ok(!inst, `${where}: ${h.id} finished but its instance is still open`);
+    }
+  }
+  const m = g.manager;
+  assert.ok(['scheduled', 'visiting', 'left', 'cancelled'].includes(m.status));
+  if (m.status === 'visiting') {
+    assert.equal(m.day, g.clock.day);
+    assert.ok(g.clock.minute >= CONFIG.manager.arrive && g.clock.minute < CONFIG.manager.leave, `${where}: manager present outside 15–21`);
+    assert.ok(g.npcs.some(n => n.id === 'manager'), `${where}: manager npc missing`);
+  }
+  if (m.status === 'scheduled') assert.ok(m.day >= g.clock.day, `${where}: missed the visit day`);
+  if (g.inspection && m.status === 'scheduled') assert.notEqual(g.inspection.day, m.day, `${where}: inspection on the manager day`);
 }
 
 function play(frameMs, { withBot = true, seed = 2026, book = false } = {}) {
@@ -93,6 +120,9 @@ function play(frameMs, { withBot = true, seed = 2026, book = false } = {}) {
       wk: g.week,
       goals: goalProgress(g),
       hist2: g.goalHistory,
+      missions: g.missions,
+      manager: g.manager,
+      bonus: g.bonus,
     }));
     // 存檔／讀檔不會壞
     const restored = deserialize(serialize(g));
@@ -151,11 +181,34 @@ test('no player at all: the game ends early (game over, grade D) and identically
   assert.equal(b.ending, a.ending);
 });
 
+test('bot run: ten missions issued on odd days, the manager visits, the ending counts missions and comment', t => {
+  const { g } = play(250, { seed: 21 });
+  const regular = g.missions.history.filter(h => h.id !== 'M11');
+  assert.deepEqual(regular.map(h => h.day), [1, 3, 5, 7, 9, 11, 13, 15, 17, 19]);
+  assert.ok(regular.every(h => h.status !== 'active'));
+  const ids = regular.map(h => h.id);
+  t.diagnostic(`missions ${regular.map(h => `${h.id}${h.status === 'done' ? '✓' : '✗'}`).join(' ')}`);
+  assert.ok(regular.some(h => h.status === 'done'), 'the bot finished at least one mission');
+  // 優先不重複：符合條件的都還沒抽過時不會重複（M1／M3／M10 不一定符合）
+  const always = ids.filter(id => !['M1', 'M3', 'M10'].includes(id));
+  assert.equal(new Set(always).size, always.length, `no early repeats: ${ids.join(',')}`);
+  const m = g.manager;
+  assert.equal(m.status, 'left');
+  assert.ok(m.day >= 6 && m.day <= 19);
+  assert.ok(m.rants >= 3);
+  assert.equal(g.bonus.comment, clampComment(m.mood));
+  const m11 = g.missions.history.find(h => h.id === 'M11');
+  assert.ok(m11 && m11.day === m.day && m11.status !== 'active');
+  assert.equal(g.ending.score.missions, missionBonus(g));
+  assert.equal(g.ending.score.comment, g.bonus.comment);
+  t.diagnostic(`manager day ${m.day}: mood ${m.mood} → comment ${m.comment}, M11 ${m11.status}, bonus ${g.bonus.missions}`);
+});
+
 test('balance probe: bot scores over several seeds', t => {
   const rows = [];
   for (const [seed, book] of [1, 2, 3, 4, 5].flatMap(x => [[x, false], [x, true]])) {
     const { g } = play(250, { seed, book });
-    rows.push(`${book ? 'booking' : 'reactive'} seed ${seed}: ${g.ending.kind} ${g.ending.grade} total ${g.ending.score.total} (weekly ${g.ending.score.weekly}, enrol ${g.ending.score.enrol}, sat ${g.ending.score.satisfaction}) weeks ${g.goalHistory.map(h => h.count).join('/')} enrolled ${g.ending.enrolled}`);
+    rows.push(`${book ? 'booking' : 'reactive'} seed ${seed}: ${g.ending.kind} ${g.ending.grade} total ${g.ending.score.total} (weekly ${g.ending.score.weekly}, enrol ${g.ending.score.enrol}, sat ${g.ending.score.satisfaction}, missions ${g.ending.score.missions}, comment ${g.ending.score.comment}) weeks ${g.goalHistory.map(h => h.count).join('/')} enrolled ${g.ending.enrolled}`);
     assert.ok(g.finished);
   }
   for (const r of rows) t.diagnostic(r);

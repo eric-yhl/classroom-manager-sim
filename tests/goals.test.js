@@ -24,7 +24,9 @@ test('week 1 goals exist from 14:00 on day 1, with a 區管 inbox message', () =
   assert.equal(goals.enrolledGain, 1);
   assert.equal(goals.enrolledAtStart, 20);
   assert.equal(goals.trashTarget, 2);
-  assert.equal(g.inbox.length, 1);
+  // 週目標是第一則（之後是第 1 天的加分任務，§9.1 的順序）
+  assert.equal(g.inbox.filter(m => m.title.includes('週目標')).length, 1);
+  assert.match(g.inbox[1].title, /加分任務/);
   assert.equal(g.inbox[0].from, '區管');
   assert.match(g.inbox[0].text, /面談家長/);
   assert.equal(g.inbox[0].day, 1);
@@ -66,8 +68,9 @@ test('nextWeekDifficulty applies on the next Monday and resets to normal', () =>
   assert.equal(g.week.goals.difficulty, 'hard');
   assert.equal(g.week.goals.interviews, 5);
   assert.equal(g.nextWeekDifficulty, 'normal');
-  assert.equal(g.inbox.length, 2);
-  assert.match(g.inbox[1].text, /加重/);
+  const weekly = g.inbox.filter(m => m.title.includes('週目標'));
+  assert.equal(weekly.length, 2);
+  assert.match(weekly[1].text, /加重/);
 });
 
 test('goalProgress tracks interviews, trash runs and the rotating goal live', () => {

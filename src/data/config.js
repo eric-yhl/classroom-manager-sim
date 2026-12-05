@@ -123,6 +123,40 @@ export const CONFIG = {
     grades: [['S', 90], ['A', 75], ['B', 60], ['C', 40]], // 以下都是 D
   },
 
+  // 區管加分任務（§9.1）
+  missions: {
+    issueEvery: 2, // 第 1、3、5、…、19 天 14:00 發一個
+    deadlineMinute: hm(22), // 期限：隔天 22:00
+    happyAt: 90, // M1：滿意度 ≥ 90% 的學生
+    rescueBelow: 70, // M3：指定一位 < 70% 的學生
+    rescueTarget: 80, //     期限內回到 ≥ 80%
+    interviews: 2, // M7
+    soothes: 3, // M8：3 位學生
+    enrolls: 1, // M9
+    trashBefore: hm(19, 10), // M10：19:10 前親自倒完
+  },
+
+  // 經理查店（§9.2）
+  manager: {
+    dayMin: 6, // 開局時在第 6–18 天中決定
+    dayMax: 18,
+    lastDay: 19, // 順延超過第 19 天就不來了
+    arrive: hm(15),
+    leave: hm(21),
+    rantMin: 40, // 每 40–60 分鐘碎碎念一次
+    rantMax: 60,
+    listenMinutes: 5, // 乖乖聽完：原地 5 分鐘
+    talkTimeout: 10, // 對話框 10 分鐘沒回應 = 溜走
+    approachGiveUp: 30, // 追了 30 分鐘還追不到就算了
+    nearRadius: 2, // 走到教室長 2 格內就開始念
+    sightRadius: 4, // 看得到 4 格內的「！」
+    pauseMin: 5, // 走到一個點之後停 5–15 分鐘
+    pauseMax: 15,
+    seenPenalty: -1,
+    timeoutPenalty: -2,
+    m11Points: 3,
+  },
+
   gameOver: {
     minEnrolled: 10, // 在籍低於 10 人 → 提早結束
     failStreak: 2, // 連續 2 週目標失敗（第 1 週不算）

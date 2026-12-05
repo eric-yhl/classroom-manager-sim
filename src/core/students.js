@@ -6,6 +6,7 @@ import { rand, randInt, pick, shuffle, chance } from './rng.js';
 import { createNpc, setPath, atTarget, stepNpc } from './npc.js';
 import { weekdayIndexOf } from './clock.js';
 import { rosterCapacity, slotCapacity } from './teachers.js';
+import { tally } from './tally.js';
 
 const C = CONFIG.students;
 const SLOTS = CONFIG.time.slots;
@@ -413,6 +414,7 @@ export function enrollStudent(state, rng) {
   state.students.push(st);
   (state.today.stats.enrolled ??= []).push({ studentId: id, name });
   state.enrolledTotal = (state.enrolledTotal ?? 0) + 1;
+  tally(state, 'enrolls'); // M9
   return st;
 }
 
