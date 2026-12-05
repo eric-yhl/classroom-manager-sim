@@ -107,3 +107,15 @@ test('teachers on 2F keep at least one tile apart when standing still', () => {
     }
   }
 });
+
+test('teachers on duty start in the rest area without standing next to each other', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const g = createGame({ managerId: 'female', seed });
+    const t = g.npcs.filter(n => n.kind === 'teacher');
+    for (let i = 0; i < t.length; i++) {
+      for (let j = i + 1; j < t.length; j++) {
+        assert.ok(Math.abs(t[i].x - t[j].x) + Math.abs(t[i].y - t[j].y) >= 2, `seed ${seed}`);
+      }
+    }
+  }
+});

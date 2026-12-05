@@ -72,7 +72,18 @@ export function planStaff(state, sessions) {
 // 上班的老師 14:00 在休息區
 export function spawnTeachers(state) {
   const onDuty = state.roster[weekdayIndexOf(state.clock.day)];
-  const spots = shuffle(state.rng, [...REST_TILES]);
+  // 盡量不站在彼此旁邊（隔一格以上），站不下才擠在一起
+  let spots = [];
+  let pool = [];
+  for (let attempt = 0; attempt < 20 && spots.length < onDuty.length; attempt++) {
+    pool = shuffle(state.rng, [...REST_TILES]);
+    const picked = [];
+    for (const t of pool) {
+      if (picked.every(s => Math.abs(s.x - t.x) + Math.abs(s.y - t.y) >= 2)) picked.push(t);
+    }
+    if (picked.length > spots.length) spots = picked;
+  }
+  for (const t of pool) if (!spots.includes(t)) spots.push(t);
   return onDuty.map((id, i) => {
     const p = spots[i % spots.length];
     const n = createNpc({ id: `t${id}`, kind: 'teacher', ref: id, floor: p.floor, x: p.x, y: p.y });
