@@ -34,7 +34,8 @@ function missionHistoryList(state) {
     const li = el('li', `mh-${h.status}`);
     const pts = h.status === 'done' ? (h.awarded < h.points ? `+${h.awarded}（上限）` : `+${h.points}`) : `+${h.points}`;
     li.append(el('span', 'mh-mark', STATUS_MARK[h.status] ?? '·'), el('span', 'mh-day', `第${h.day}天`),
-      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : h.status === 'cancelled' ? `取消（${h.note ?? ''}）` : pts));
+      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : h.status === 'cancelled' ? '取消' : pts));
+    if (h.status === 'cancelled') li.title = `${h.note ?? ''}，任務取消（不算失敗）`;
     ul.append(li);
   }
   return ul;
