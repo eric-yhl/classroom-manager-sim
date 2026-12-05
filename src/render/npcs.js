@@ -1,5 +1,5 @@
 // 學生、老師的繪製：走路的人物參與 y 排序；坐著的學生畫在座位上，頭上有 5 顆愛心。
-import { studentArt, teacherArt, HEARTS, HEART_PALETTE, HEART_STEP, heartStates } from '../data/npcArt.js';
+import { studentArt, teacherArt, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
 import { MAP_W } from '../data/maps.js';
 import { npcDrawPos, isMoving } from '../core/npc.js';
 import { rowsCanvas } from './spriteCache.js';
@@ -8,13 +8,29 @@ const T = 16;
 const PLAQUE_W = HEART_STEP * 5 + 2;
 const PLAQUE_H = 6;
 
+// id → 學生／老師的對照表；名單換了（新遊戲、讀檔、新生入會）才重建
+const byId = { students: null, studentsLen: -1, studentMap: new Map(), teachers: null, teachersLen: -1, teacherMap: new Map() };
+
+function refresh(list, key) {
+  if (byId[key] === list && byId[`${key}Len`] === list.length) return;
+  const map = byId[key === 'students' ? 'studentMap' : 'teacherMap'];
+  map.clear();
+  for (const x of list) map.set(x.id, x);
+  byId[key] = list;
+  byId[`${key}Len`] = list.length;
+}
+
+function studentOf(state, id) {
+  refresh(state.students, 'students');
+  return byId.studentMap.get(id);
+}
+
 function artFor(state, npc) {
   if (npc.kind === 'teacher') {
-    const t = state.teachers.find(x => x.id === npc.ref);
-    return teacherArt(t?.look ?? 0);
+    refresh(state.teachers, 'teachers');
+    return teacherArt(byId.teacherMap.get(npc.ref)?.look ?? 0);
   }
-  const s = state.students.find(x => x.id === npc.ref);
-  return studentArt(s.look);
+  return studentArt(studentOf(state, npc.ref).look);
 }
 
 // 坐著：面朝下的座位（書桌在前面）只畫上半身，讓書桌擋住下半身；面朝上的座位畫背面坐在椅子上
@@ -61,15 +77,16 @@ export function npcEntities(state, floor, now, out = [], seated = []) {
 // 坐著的學生頭上：深色底板＋5 顆愛心（每顆 20%，四捨五入到半顆）
 export function drawHearts(g, state, seated) {
   for (const { npc, headTop } of seated) {
-    const st = state.students.find(x => x.id === npc.ref);
+    const st = studentOf(state, npc.ref);
     if (!st) continue;
     const cx = npc.x * T + T / 2;
     const x0 = Math.max(0, Math.min(MAP_W * T - PLAQUE_W, Math.round(cx - PLAQUE_W / 2)));
     const y0 = headTop - PLAQUE_H - 1;
     g.fillStyle = 'rgba(42, 30, 34, 0.72)';
     g.fillRect(x0, y0, PLAQUE_W, PLAQUE_H);
-    heartStates(st.satisfaction).forEach((k, i) => {
+    for (let i = 0; i < 5; i++) {
+      const k = heartStateAt(st.satisfaction, i);
       g.drawImage(rowsCanvas(HEARTS[k], HEART_PALETTE), x0 + 1 + i * HEART_STEP, y0 + 1);
-    });
+    }
   }
 }

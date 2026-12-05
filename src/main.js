@@ -4,7 +4,7 @@ import { CONFIG } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
 import { visibleLabels } from './core/labels.js';
-import { createGame, stepGame, advanceDay } from './core/state.js';
+import { createGame, stepGame, advanceDay, blockingScreen } from './core/state.js';
 import { createInput } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { rowsCanvas } from './render/spriteCache.js';
@@ -44,6 +44,10 @@ let state = null;   // 遊戲狀態（可序列化，core/state.js）
 let manager = null; // 角色資料（含像素圖），不存進狀態
 // 只跟畫面有關、不存檔的東西：玩家走路補間、提示、對話框
 const ui = { anim: null, toast: null, stairLock: null, modal: null, lastNow: null };
+// 會讓遊戲時間暫停的「擋住整個畫面」的頁面。
+// 注意：事件的對話框（之後的階段）不可以放進來——設計文件 §3：對話框開啟時時鐘不暫停。
+const PAUSING_SCREENS = new Set(['summary', 'final', 'title']);
+const DEBUG = params.has('debug');
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
@@ -105,6 +109,15 @@ function start(id) {
   document.getElementById('select').hidden = true;
   document.getElementById('play').hidden = false;
   layout();
+  openBlockingScreen();
+}
+
+// 依狀態打開該顯示的頁面（之後載入存檔時也走這裡：一天結束後存的檔要重新顯示結算）
+function openBlockingScreen() {
+  const screen = blockingScreen(state);
+  ui.modal = screen;
+  if (screen === 'summary') hud.showSummary(state);
+  else if (screen === 'final') hud.showFinal(state);
 }
 
 function toggleLabels() {
@@ -122,12 +135,8 @@ function continueDay() {
   if (ui.modal !== 'summary') return;
   hud.hideSummary();
   advanceDay(state);
-  if (state.finished) {
-    ui.modal = 'final';
-    hud.showFinal(state);
-    return;
-  }
-  ui.modal = null;
+  openBlockingScreen();
+  if (ui.modal) return;
   ui.anim = null;
   ui.stairLock = null;
   ui.toast = null;
@@ -158,9 +167,10 @@ function handleEvents(events) {
       const sign = e.delta >= 0 ? '+' : '';
       floaters.spawn(`${sign}${e.delta}%`, e.x, e.y - 0.6, cssScale, e.delta >= 0 ? 'up' : 'down');
     } else if (e.type === 'dayEnded') {
-      ui.modal = 'summary';
       ui.anim = null;
-      hud.showSummary(state);
+      openBlockingScreen();
+    } else if (e.type === 'npcStuck' && DEBUG) {
+      console.info('[debug] NPC 找不到路，原地等待重試', e.id, e.target);
     }
   }
 }
@@ -198,8 +208,8 @@ function update(now) {
   if (!state) return;
   const dt = ui.lastNow === null ? 0 : now - ui.lastNow;
   ui.lastNow = now;
-  // 對話框開著或分頁在背景時，遊戲時間暫停（advanceClock 也會限制單一畫面的時間）
-  if (!ui.modal && !document.hidden) handleEvents(stepGame(state, dt, { speed: SPEED }));
+  // 只有擋住畫面的頁面（結算、結束、標題）或分頁在背景時，遊戲時間才暫停（單一畫面的時間另有上限）
+  if (!PAUSING_SCREENS.has(ui.modal) && !document.hidden) handleEvents(stepGame(state, dt, { speed: SPEED }));
   updatePlayer(now);
 }
 
@@ -265,7 +275,7 @@ function frame(now) {
 document.addEventListener('visibilitychange', () => { ui.lastNow = null; });
 
 // 除錯：?debug=1 時可以從主控台讀遊戲狀態（window.__game.state）
-if (params.has('debug')) window.__game = { get state() { return state; } };
+if (DEBUG) window.__game = { get state() { return state; } };
 
 setupSelect();
 requestAnimationFrame(frame);

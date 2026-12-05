@@ -186,11 +186,13 @@ export const HEARTS = {
 export const HEART_W = 5;
 export const HEART_STEP = 5;
 
-// 滿意度 → 5 顆愛心，每顆 20%，四捨五入到半顆（10% 為單位）
-export function heartStates(satisfaction) {
+// 滿意度 → 第 i 顆愛心（0–4）：每顆 20%，四捨五入到半顆（10% 為單位）。不配置陣列，畫面每格都可以呼叫。
+export function heartStateAt(satisfaction, i) {
   const halves = Math.max(0, Math.min(10, Math.round(satisfaction / 10)));
-  return Array.from({ length: 5 }, (_, i) => {
-    const left = halves - i * 2;
-    return left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
-  });
+  const left = halves - i * 2;
+  return left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
+}
+
+export function heartStates(satisfaction) {
+  return [0, 1, 2, 3, 4].map(i => heartStateAt(satisfaction, i));
 }
