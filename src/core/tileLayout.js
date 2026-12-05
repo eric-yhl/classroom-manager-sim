@@ -54,7 +54,16 @@ export function componentAt(floor, x, y) {
   return analyse(floor).grid[y]?.[x] ?? null;
 }
 
-const WALLISH = new Set(['#', 'D']);
+// 2F 座位上下的 '#' 是自習座位的隔板，不是房間的牆
+export function isCarrel(floor, x, y) {
+  return tileAt(floor, x, y) === '#' && (tileAt(floor, x, y + 1) === 'S' || tileAt(floor, x, y - 1) === 'S');
+}
+
+// 房間的牆（含門），畫牆頂／牆面和外框線時用
+export function isRoomWall(floor, x, y) {
+  const ch = tileAt(floor, x, y);
+  return (ch === '#' || ch === 'D') && !isCarrel(floor, x, y);
+}
 
 function stairsSprite(floor, x, y) {
   const c = componentAt(floor, x, y);
@@ -72,7 +81,9 @@ export function tileLayers(floor, x, y) {
   const art = CHAR_ART[ch] ?? CHAR_ART[' '];
   switch (art.kind) {
     case 'wall':
-      return [WALLISH.has(tileAt(floor, x, y + 1)) ? 'wallTop' : 'wallFace'];
+      if (tileAt(floor, x, y + 1) === 'S') return ['floor', 'carrelHutch'];
+      if (tileAt(floor, x, y - 1) === 'S') return ['floor', 'carrelPanel'];
+      return [isRoomWall(floor, x, y + 1) ? 'wallTop' : 'wallFace'];
     case 'stairs':
       return [stairsSprite(floor, x, y)];
     case 'seat':

@@ -30,9 +30,11 @@
       <div class="bar">
         <span id="floor-label">1F</span>
         <span class="hint">方向鍵／WASD 移動・空白鍵／E 互動</span>
+        <button id="labels-btn" type="button" aria-pressed="false">顯示標籤（L）</button>
       </div>
       <div class="stage">
         <canvas id="game"></canvas>
+        <div id="labels" aria-hidden="true"></div>
         <div id="toast" hidden></div>
       </div>
     </section>

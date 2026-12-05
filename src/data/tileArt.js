@@ -117,7 +117,7 @@ add('wallFace', [
 ]);
 
 // 講師休息區的木門
-add('doorD', [
+const DOOR_D = [
   'OOOOOOOOOOOOOOOO',
   'XXXXXXXXXXXXXXXX',
   'DDDDDDDDDDDDDDDD',
@@ -134,32 +134,22 @@ add('doorD', [
   'DdCddddCCddddCdD',
   'DdCCCCCCCCCCCCdD',
   'DDDDDDDDDDDDDDDD',
-]);
+];
+add('doorD', DOOR_D);
 
-// 暗門：灰色鐵門＋推桿＋綠色出口燈
+// 暗門：藍色的門＋綠色出口燈
 add('doorX', [
-  'hhhhhhhhhhhhhhhh',
-  'hhhheeeeeeeehhhh',
-  'hhhhewwwwwwehhhh',
-  'hhhheeeeeeeehhhh',
-  'hgGGGGGGGGGGGGgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgkkkkkkkkkkkkgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgGggggggggggGgh',
-  'hgGGGGGGGGGGGGgh',
-  'hhhhhhhhhhhhhhhh',
+  'kkkkkkkkkkkkkkkk',
+  'kkkeeeeeeeeeekkk',
+  'kkkewwEwwwwwekkk',
+  'kkkeeeeeeeeeekkk',
+  ...recolor(DOOR_D.slice(4), { C: 'u', c: 'v', d: 'v', D: 'k', Y: 'Y', y: 'y' }),
 ]);
 
-// 樓梯：直條踏板，明暗 1–5，上下緣可加扶手（T = 上扶手、B = 下扶手）
+// 樓梯：直條踏板（每格兩階），明暗 1–5，上下緣可加扶手（T = 上扶手、B = 下扶手）
 for (const shade of [1, 2, 3, 4, 5]) {
   for (const rails of ['', 'T', 'B', 'TB']) {
-    const rows = Array(16).fill(`W${shade}${shade}d`.repeat(4));
+    const rows = Array(16).fill(`W${String(shade).repeat(5)}cd`.repeat(2));
     if (rails.includes('T')) rows.splice(0, 3, 'D'.repeat(16), 'c'.repeat(16), 'o'.repeat(16));
     if (rails.includes('B')) rows.splice(13, 3, 'o'.repeat(16), 'c'.repeat(16), 'D'.repeat(16));
     add(`stairs${shade}${rails}`, rows);
@@ -189,8 +179,6 @@ add('arrowDown', flip(ARROW_UP));
 
 // 電話：小桌子上的紅色桌上電話
 add('phone', [
-  '................',
-  '................',
   '....oooooooo....',
   '...orrrrrrrro...',
   '..orroooooorro..',
@@ -203,6 +191,8 @@ add('phone', [
   '.occcccccccccco.',
   '.oddddddddddddo.',
   '.oDDDDDDDDDDDDo.',
+  '.oD..........Do.',
+  '.oD..........Do.',
   '.oD..........Do.',
   '.oo..........oo.',
 ]);
@@ -371,23 +361,53 @@ add('plant', PLANT);
   add('lowTable', toRows(g));
 }
 
-// 咖啡機（放在小櫃子上）
+// 飲水機（上面是藍色水桶，有紅色熱水、藍色冷水龍頭）
+add('waterCooler', [
+  '.....oooooo.....',
+  '....oUUUUUUo....',
+  '....oUwUUUUo....',
+  '....oUwUUuUo....',
+  '.....oUUUUo.....',
+  '....oooooooo....',
+  '...oHHHHHHHHo...',
+  '...oHrHHHHuHo...',
+  '...oHrHHHHuHo...',
+  '...oHHHHHHHHo...',
+  '...oHkkkkkkHo...',
+  '...oHHHHHHHHo...',
+  '...oGGGGGGGGo...',
+  '...oGGGGGGGGo...',
+  '...oooooooooo...',
+  '................',
+]);
+
+// 2F 自習座位的隔板：座位上方是放書的書架＋軟木板，座位下方是隔板背面
 {
   const g = canvas(16, 16);
-  rect(g, 1, 9, 14, 7, 'o');
-  rect(g, 2, 10, 12, 5, 'c');
-  rect(g, 2, 10, 12, 1, 'C');
-  rect(g, 7, 11, 2, 1, 'd');
-  rect(g, 3, 0, 10, 11, 'o');
-  rect(g, 4, 1, 8, 9, 'k');
-  rect(g, 4, 1, 8, 1, 'h');
-  rect(g, 10, 2, 1, 1, 'r');
-  rect(g, 10, 3, 1, 1, 'e');
-  rect(g, 5, 4, 6, 1, 'h');
-  rect(g, 7, 5, 2, 1, 'g');
-  stamp(g, 6, 6, ['oooo', 'oWWo', 'oWWo']);
-  rect(g, 4, 9, 8, 1, 'h');
-  add('coffeeMachine', toRows(g));
+  rect(g, 0, 0, 16, 16, 'o');
+  rect(g, 1, 1, 14, 14, 'D');
+  rect(g, 2, 2, 12, 6, 'd');
+  const cols = 'ruyeVpuryeEp';
+  const hs = [5, 4, 5, 3, 5, 4, 5, 4, 3, 5, 4, 5];
+  [...cols].forEach((c, i) => rect(g, 2 + i, 8 - hs[i], 1, hs[i], c));
+  rect(g, 3, 8 - hs[1], 1, 1, 'W');
+  rect(g, 1, 8, 14, 1, 'C');
+  rect(g, 2, 9, 12, 5, 'n');
+  rect(g, 4, 10, 3, 3, 'Y');
+  rect(g, 9, 11, 3, 2, 'p');
+  rect(g, 1, 14, 14, 1, 'C');
+  add('carrelHutch', toRows(g));
+}
+{
+  const g = canvas(16, 16);
+  rect(g, 0, 0, 16, 13, 'o');
+  rect(g, 1, 1, 14, 11, 'E');
+  rect(g, 1, 1, 14, 1, 'C');
+  for (let y = 3; y < 12; y += 2) rect(g, 2, y, 12, 1, 'e');
+  rect(g, 1, 12, 14, 1, 'd');
+  rect(g, 2, 13, 2, 3, 'D');
+  rect(g, 12, 13, 2, 3, 'D');
+  add('carrelPanel', toRows(g));
 }
 
 // ───────── 多格物件 ─────────
@@ -735,7 +755,7 @@ export const DECOR = {
   1: [
     { x: 16, y: 0, art: 'sofa' },
     { x: 16, y: 1, art: 'lowTable' },
-    { x: 17, y: 6, art: 'coffeeMachine' },
+    { x: 17, y: 6, art: 'waterCooler' },
     { x: 17, y: 7, art: 'plant' },
     { x: 17, y: 2, art: 'plant' },
     { x: 8, y: 10, art: 'arrowUp' },

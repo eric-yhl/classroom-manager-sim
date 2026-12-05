@@ -77,3 +77,11 @@ test('decor pieces expand multi-tile art', () => {
   assert.ok(pieces.some(p => p.sprite === 'plant'));
   for (const f of [1, 2]) for (const p of decorPieces(f)) assert.ok(SPRITES[p.sprite], p.sprite);
 });
+
+test('2F partitions next to seats are drawn as study-carrel boards, not walls', () => {
+  assert.deepEqual(tileLayers(2, 0, 1), ['floor', 'carrelHutch']);
+  assert.deepEqual(tileLayers(2, 0, 5), ['floor', 'carrelPanel']);
+  // 牆的下面是隔板時，牆要畫牆面
+  assert.deepEqual(tileLayers(2, 0, 0), ['wallFace']);
+  assert.deepEqual(tileLayers(2, 0, 6), ['wallFace']);
+});
