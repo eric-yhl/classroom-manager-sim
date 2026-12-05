@@ -1,3 +1,41 @@
 <!DOCTYPE html>
-<html lang="zh-Hant"><head><meta charset="utf-8"><title>教室長生存模擬器</title></head>
-<body>教室長生存模擬器</body></html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>教室長生存模擬器</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <section id="select">
+      <h1>教室長生存模擬器</h1>
+      <p>選擇你的教室長</p>
+      <div class="picks">
+        <button id="pick-female" class="pick" type="button">
+          <canvas width="16" height="23"></canvas>
+          <strong></strong>
+          <ul></ul>
+        </button>
+        <button id="pick-male" class="pick" type="button">
+          <canvas width="16" height="23"></canvas>
+          <strong></strong>
+          <ul></ul>
+        </button>
+      </div>
+    </section>
+
+    <section id="play" hidden>
+      <div class="bar">
+        <span id="floor-label">1F</span>
+        <span class="hint">方向鍵／WASD 移動・空白鍵／E 互動</span>
+      </div>
+      <div class="stage">
+        <canvas id="game"></canvas>
+        <div id="toast" hidden></div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
