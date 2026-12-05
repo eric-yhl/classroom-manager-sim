@@ -14,44 +14,68 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.mp3': 'audio/mpeg',
+  '.woff2': 'font/woff2',
 };
 
-// 回傳檔案的絕對路徑；不安全的路徑回傳 null
+// 只提供遊戲需要的檔案：根目錄的 index.html、style.css，以及 src/、assets/ 底下的檔案
+const ALLOWED_FILES = new Set(['index.html', 'style.css']);
+const ALLOWED_DIRS = new Set(['src', 'assets']);
+// 每一段路徑只能是英數、底線、連字號、點，且不能以點開頭或結尾（擋掉 .git、..、~、:、\、空白、NUL）
+const SAFE_SEGMENT = /^[A-Za-z0-9_-]([A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/;
+
 export function resolvePath(root, urlPath) {
   let clean;
   try {
-    clean = decodeURIComponent(urlPath.split('?')[0]);
+    clean = decodeURIComponent(new URL(urlPath, 'http://localhost').pathname);
   } catch {
     return null;
   }
   const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
-  if (rel.split(/[\\/]/).some(seg => seg.startsWith('.'))) return null;
-  const full = path.resolve(root, rel);
-  if (full !== root && !full.startsWith(root + path.sep)) return null;
+  const segs = rel.split('/');
+  if (!segs.every(s => SAFE_SEGMENT.test(s))) return null;
+  const allowed = segs.length === 1 ? ALLOWED_FILES.has(segs[0]) : ALLOWED_DIRS.has(segs[0]);
+  if (!allowed) return null;
+  const full = path.resolve(root, ...segs);
+  if (!full.startsWith(root + path.sep)) return null;
   return full;
 }
 
 export function createServer(root = ROOT) {
-  return http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' });
+      res.end();
+      return;
+    }
     const full = resolvePath(root, req.url);
     if (!full) {
       res.writeHead(403);
       res.end('Forbidden');
       return;
     }
-    fs.readFile(full, (err, data) => {
-      if (err) {
+    fs.promises.readFile(full).then(
+      data => {
+        res.writeHead(200, {
+          'Content-Type': MIME[path.extname(full).toLowerCase()] ?? 'application/octet-stream',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(req.method === 'HEAD' ? undefined : data);
+      },
+      () => {
         res.writeHead(404);
         res.end('Not found');
-        return;
-      }
-      res.writeHead(200, {
-        'Content-Type': MIME[path.extname(full).toLowerCase()] ?? 'application/octet-stream',
-        'Cache-Control': 'no-store',
-      });
-      res.end(data);
-    });
+      },
+    );
   });
+  server.on('error', err => {
+    console.error(`server error: ${err.message}`);
+    process.exitCode = 1;
+  });
+  return server;
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
