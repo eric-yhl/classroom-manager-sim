@@ -749,6 +749,8 @@ git commit -m "feat: add keyboard input mapping"
 
 ### Task 6: 靜態伺服器
 
+> **實作後更新（commit 1c2bb7b）**：審查發現 Windows 上可用 8.3 短檔名（`GIT~1`）、`%00`、`::$DATA` 繞過或讓伺服器當掉。最終版改為**白名單**：只提供 `index.html`、`style.css`、`src/**`、`assets/**`，每段路徑須符合 `^[A-Za-z0-9_-]([A-Za-z0-9_.-]*[A-Za-z0-9_-])?$`；只接受 GET/HEAD；用 `fs.promises.readFile`。以 repo 裡的 `server.js`、`tests/server.test.js` 為準，下方程式碼是原始版本。
+
 **Files:**
 - Create: `server.js`
 - Create: `serve.ps1`
