@@ -26,7 +26,7 @@ export const PAL = {
   s: '#bcd8a0', S: '#a1c386',
   z: '#e27d4f', Z: '#f6aa78',
   // 樓梯踏板（1 最亮 → 5 最暗）
-  1: '#f6e4c6', 2: '#e9cfa8', 3: '#dab98c', 4: '#c9a271', 5: '#b78b5a',
+  1: '#f7e6c8', 2: '#eed6ae', 3: '#e3c495', 4: '#d6b07e', 5: '#c79c68', 6: '#7d5a3c',
 };
 
 export const SPRITES = {};
@@ -149,9 +149,19 @@ add('doorX', [
 // 樓梯：直條踏板（每格兩階），明暗 1–5，上下緣可加扶手（T = 上扶手、B = 下扶手）
 for (const shade of [1, 2, 3, 4, 5]) {
   for (const rails of ['', 'T', 'B', 'TB']) {
-    const rows = Array(16).fill(`W${String(shade).repeat(5)}cd`.repeat(2));
-    if (rails.includes('T')) rows.splice(0, 3, 'D'.repeat(16), 'c'.repeat(16), 'o'.repeat(16));
-    if (rails.includes('B')) rows.splice(13, 3, 'o'.repeat(16), 'c'.repeat(16), 'D'.repeat(16));
+    const rows = Array(16).fill(`W${String(shade).repeat(4)}c6o`.repeat(2));
+    // 扶手：木頭橫桿＋直立欄杆
+    const posts = r => [...r].map((ch, x) => (x % 4 === 1 ? 'd' : ch)).join('');
+    if (rails.includes('T')) {
+      rows.splice(0, 3, 'o'.repeat(16), 'C'.repeat(16), 'D'.repeat(16));
+      rows[3] = posts(rows[3]);
+      rows[4] = posts(rows[4]);
+    }
+    if (rails.includes('B')) {
+      rows[11] = posts(rows[11]);
+      rows[12] = posts(rows[12]);
+      rows.splice(13, 3, 'o'.repeat(16), 'C'.repeat(16), 'D'.repeat(16));
+    }
     add(`stairs${shade}${rails}`, rows);
   }
 }
@@ -329,19 +339,27 @@ add('plant', PLANT);
 // 沙發（兩格寬，朝下）
 {
   const g = canvas(32, 16);
-  rect(g, 0, 1, 32, 13, 'o');
-  rect(g, 1, 2, 30, 5, 'z');
-  rect(g, 1, 2, 30, 1, 'Z');
-  rect(g, 1, 2, 4, 11, 'z');
-  rect(g, 27, 2, 4, 11, 'z');
-  rect(g, 1, 7, 4, 1, 'Z');
-  rect(g, 27, 7, 4, 1, 'Z');
-  rect(g, 5, 7, 22, 6, 'Z');
-  rect(g, 5, 7, 22, 1, 'w');
-  rect(g, 15, 7, 2, 6, 'z');
-  rect(g, 5, 12, 22, 1, 'z');
-  rect(g, 2, 14, 2, 2, 'D');
-  rect(g, 28, 14, 2, 2, 'D');
+  // 椅背
+  rect(g, 3, 0, 26, 9, 'o');
+  rect(g, 4, 1, 24, 7, 'z');
+  rect(g, 4, 1, 24, 1, 'Z');
+  rect(g, 15, 2, 2, 6, 'o');
+  // 兩塊坐墊
+  rect(g, 4, 8, 24, 6, 'o');
+  rect(g, 5, 8, 10, 5, 'Z');
+  rect(g, 17, 8, 10, 5, 'Z');
+  rect(g, 5, 12, 10, 1, 'z');
+  rect(g, 17, 12, 10, 1, 'z');
+  // 圓圓的扶手
+  for (const x of [0, 26]) {
+    rect(g, x, 4, 6, 11, 'o');
+    rect(g, x + 1, 5, 4, 9, 'z');
+    rect(g, x + 1, 5, 4, 1, 'Z');
+    rect(g, x, 4, 1, 1, '.');
+    rect(g, x + 5, 4, 1, 1, '.');
+  }
+  rect(g, 3, 15, 2, 1, 'D');
+  rect(g, 27, 15, 2, 1, 'D');
   stamp(g, 7, 3, ['opppo', 'opPpo', 'ooooo']);
   add('sofa', toRows(g));
 }
