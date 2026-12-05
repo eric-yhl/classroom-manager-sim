@@ -1,4 +1,4 @@
-// 所有可調整的數值集中在這裡。時間單位：遊戲分鐘（一天從 0 點算起，840 = 14:00），除非另外註明。
+// 所有可調整的數值集中在這裡（個別事件的數字放在 data/events.js）。時間單位：遊戲分鐘（一天從 0 點算起，840 = 14:00），除非另外註明。
 const hm = (h, m = 0) => h * 60 + m;
 
 export const CONFIG = {
@@ -162,6 +162,23 @@ export const CONFIG = {
     // 經理「看」老師身上的事件時，老師該在的位置（老師走動是外觀亂數，不能用畫面上的位置）
     teacherSight: { 1: { x: 16, y: 4 }, 2: { x: 9, y: 3 } },
     m11Points: 3,
+  },
+
+  // Phase F1：特殊機制事件（§7.2）與其他事件的引擎層級數值
+  specials: {
+    chatLockMinutes: 30, // P6：被家長抓住聊天，原地 30 分鐘
+    districtPenaltyEach: -2, // A5：每件沒處理的事件，在座學生 −2%
+    districtPenaltyMax: -6, //    最多 −6%
+    districtStayMinutes: 15, //   區管看完再待 15 分鐘才走（外觀）
+    lightRadius: 2, // A6：停電時教室長周圍幾格有光
+    roachDrainPerMinute: 0.4, // A9：在座學生每分鐘 −0.4%（每個檢查點 −2%）
+    typhoonMissPenalty: -3, // A7：22:00 前沒通知到的家長，那位學生 −3%
+    rainChance: 0.2, // 每天下雨的機率（雨天才有 P10）
+    lateWindow: 30, // T2：時段開始前 30 分鐘內，還沒上樓的老師可能「遲到」
+    leaveBonus: 0.1, // T8 答應之後，這位老師的請假機率 +10%（一天）
+    extendedCapacity: 5, // T8：每時段可帶 5 位
+    happyAt: 90, // G3：需要滿意度 ≥ 90% 的學生
+    unhappyBelow: 75, // P5：滿意度 < 75% 的學生家長才會說要轉走
   },
 
   gameOver: {

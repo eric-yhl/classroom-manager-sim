@@ -63,7 +63,7 @@ test('every definition normalizes to steps whose choices exist', () => {
     assert.ok(def.steps.length >= 1, def.id);
     for (const s of def.steps) assert.ok(s.choices.length >= 1, `${def.id}/${s.id}`);
   }
-  assert.equal([...DEFS.values()].filter(d => d.kind === 'event').length, 12);
+  assert.equal([...DEFS.values()].filter(d => d.kind === 'event').length, 41);
 });
 
 test('perDay converts to a per-check chance over the trigger window', () => {

@@ -35,6 +35,7 @@ const run = g => g.events.active.find(i => i.defId === 'trashRun');
 
 test('trash run appears on Tuesday and Thursday at 19:00 with a 19:30 deadline, never on other days', () => {
   const g = createGame({ managerId: 'female', seed: 31 });
+  g.events.noTriggers = true; // 隨機事件（例如颱風停課）會改變哪天要倒垃圾
   toMinute(g, hm(19, 30));
   assert.ok(!g.events.history.some(h => h.title === '倒垃圾') && !run(g), 'not on Monday');
   toDay(g, 2);

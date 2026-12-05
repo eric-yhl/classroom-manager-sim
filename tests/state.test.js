@@ -77,6 +77,7 @@ test('advanceDay starts the next day at 14:00 with the player back at the counte
 
 test('a full week: 40 sessions attended, weekly count resets on Monday, after day 20 the game is finished', () => {
   const g = createGame({ managerId: 'female', seed: 12 });
+  g.events.noTriggers = true; // 只看到班與回數（隨機事件會讓學生早退、休會、停課）
   for (let d = 1; d <= 5; d++) {
     runUntil(g, 23 * 60, { speed: 8 });
     if (d < 5) advanceDay(g);

@@ -130,6 +130,27 @@ export const TASKS = [
     ],
     onTimeout: { effects: { trashFailed: true }, text: '垃圾車開走了……教室裡飄著一股味道，學生們皺起眉頭。' },
   },
+  // ───────── A7 颱風停課：通知停課那天有課的每位學生家長（§7.2）─────────
+  // 由 A7 的 special 產生（bind.callees＝要通知的學生、bind.called＝已通知），期限當天 22:00。
+  {
+    id: 'typhoonCalls',
+    category: 'task',
+    title: '颱風停課：通知家長（還有 {callsLeft} 位）',
+    timeoutMinutes: 'dayEnd',
+    special: 'typhoon',
+    tags: [],
+    location: { kind: 'tile', target: 'phone' },
+    text: '{tomorrowWord}停課！還沒通知到的家長：{calleeList}。',
+    choices: [
+      { text: '打給{nextCallee}的家長', when: 'callsLeft', costMinutes: 2, effects: { special: 'callOne' }, next: 'main',
+        busyText: '打電話通知停課', result: '「好的，謝謝通知！你們也注意安全喔。」' },
+      { text: '在 LINE 家長群組統一公告（剩下的全部）', when: 'callsLeft', costMinutes: 5, roll: { base: 0.6 },
+        onSuccess: { effects: { special: 'callAll' }, text: '已讀數一路衝到全滿，還有家長貼了一張「颱風天要吃泡麵」的貼圖。' },
+        onFail: { effects: { special: 'lineFail' }, text: '已讀不回……有幾位家長顯然沒在看群組。' } },
+      { text: '晚點再打', costMinutes: 0, dismiss: true },
+    ],
+    onTimeout: { effects: { special: 'missed' }, text: '還有家長沒通知到……{tomorrowWord}有人會白跑一趟。' },
+  },
   {
     id: 'inspectionVisit',
     category: 'task',

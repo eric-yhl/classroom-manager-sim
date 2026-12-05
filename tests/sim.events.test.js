@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createGame, stepGame, advanceDay, serialize, deserialize } from '../src/core/state.js';
 import { availableChoices, choose, isBusy, nowAbs, DEFS, startTask, bookableStudents, cancelEvent } from '../src/core/eventEngine.js';
 import { enrolledCount } from '../src/core/students.js';
-import { computeScore, gradeOf, goalProgress } from '../src/core/goals.js';
+import { computeScore, gradeOf, goalProgress, isTrashDay } from '../src/core/goals.js';
 import { rantPrompt, answerRant, clampComment } from '../src/core/managerVisit.js';
 import { missionBonus, activeMissions } from '../src/core/missions.js';
 import { CONFIG } from '../src/data/config.js';
@@ -12,10 +12,16 @@ import { CONFIG } from '../src/data/config.js';
 function bot(state) {
   // 經理來碎碎念：乖乖聽完（不忙的時候）
   if (rantPrompt(state) && !isBusy(state)) answerRant(state, 'listen');
-  for (const inst of [...state.events.active].sort((a, b) => a.deadlineAbs - b.deadlineAbs)) {
+  // 倒垃圾優先；倒垃圾日 18:30–19:30 不接會忙很久的事（垃圾車不等人）
+  const trashSoon = isTrashDay(state.clock.day) && state.clock.minute >= 1110 && state.clock.minute < 1170;
+  const order = [...state.events.active].sort((a, b) => (b.defId === 'trashRun') - (a.defId === 'trashRun') || a.deadlineAbs - b.deadlineAbs);
+  for (const inst of order) {
     if (isBusy(state)) return;
     if (!state.events.active.includes(inst)) continue;
-    const c = availableChoices(state, inst)[0];
+    // 不選會把教室長綁很久的選項（例如被家長抓住聊 30 分鐘），除非只有那個可以選
+    const limit = trashSoon && inst.defId !== 'trashRun' ? 5 : 20;
+    const cs = availableChoices(state, inst);
+    const c = cs.find(x => x.cost <= limit) ?? (trashSoon ? null : cs[0]);
     if (c) choose(state, inst.id, c.index);
   }
 }
@@ -189,9 +195,12 @@ test('bot run: ten missions issued on odd days, the manager visits, the ending c
   const ids = regular.map(h => h.id);
   t.diagnostic(`missions ${regular.map(h => `${h.id}${h.status === 'done' ? '✓' : '✗'}`).join(' ')}`);
   assert.ok(regular.some(h => h.status === 'done'), 'the bot finished at least one mission');
-  // 優先不重複：符合條件的都還沒抽過時不會重複（M1／M3／M10 不一定符合）
-  const always = ids.filter(id => !['M1', 'M3', 'M10'].includes(id));
-  assert.equal(new Set(always).size, always.length, `no early repeats: ${ids.join(',')}`);
+  // 優先不重複：永遠符合的任務（M2、M4–M9）還有沒抽過的，就不會重複（M1／M3／M10 不一定符合）
+  const ALWAYS = ['M2', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'];
+  ids.forEach((id, k) => {
+    const before = ids.slice(0, k);
+    if (before.includes(id)) assert.ok(ALWAYS.every(x => before.includes(x)), `early repeat: ${ids.join(',')}`);
+  });
   const m = g.manager;
   assert.equal(m.status, 'left');
   assert.ok(m.day >= 6 && m.day <= 19);

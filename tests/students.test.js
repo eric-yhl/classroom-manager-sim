@@ -123,6 +123,7 @@ test('below 40 withdraws: enrolled -1, removed from the schedule', () => {
 
 test('lifecycle: students walk in, sit at their seat during the slot, leave with +2 and despawn', () => {
   const g = createGame({ managerId: 'female', seed: 4 });
+  g.events.noTriggers = true; // 只看到班流程（不要有隨機事件改滿意度）
   const first = g.today.sessions.filter(s => s.slot === 1);
   assert.ok(first.length > 0);
   const before = new Map(first.map(s => [s.studentId, g.students.find(x => x.id === s.studentId).satisfaction]));

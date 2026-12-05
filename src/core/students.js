@@ -144,6 +144,7 @@ export function rebalanceSchedule(state) {
 
 // 今天的課：決定每位學生幾點出發（大多提早 5–15 分鐘，有些人遲到）
 export function planDay(state) {
+  if ((state.closedDays ?? []).includes(state.clock.day)) return []; // 颱風停課（A7）：今天沒有學生
   const wd = weekdayIndexOf(state.clock.day);
   const extra = (state.week.extra ?? []).filter(e => e.weekday === wd); // 本週加課（S9、調課）
   return [...state.schedule.filter(e => e.weekday === wd), ...extra]
@@ -269,6 +270,44 @@ export function updateStudents(state, minute) {
     }
   }
   return events;
+}
+
+// S7 肚子痛早退：這堂直接結算（算 1 堂回數，§6），從店門口離開。回傳跳字用的事件。
+export function leaveEarly(state, studentId) {
+  const s = activeSession(state, studentId);
+  const npc = s && state.npcs.find(n => n.id === npcId(s));
+  if (!s || !npc) return [];
+  const events = [];
+  s.away = false;
+  s.leftEarly = true;
+  leave(state, s, npc, events);
+  return events;
+}
+
+// P4 家長接送遲到：剛下課的學生不走，留在門口等（status 'waiting'）
+export function holdForPickup(state, studentId, spot) {
+  const s = state.today.sessions.find(x => x.studentId === studentId && x.status === 'leaving');
+  const npc = s && state.npcs.find(n => n.id === npcId(s));
+  if (!s || !npc) return null;
+  s.status = 'waiting';
+  npc.hold = true;
+  npc.mode = 'walk';
+  setPath(npc, spot);
+  return npc;
+}
+
+// 家長到了：從門口離開
+export function releasePickup(state, studentId) {
+  const s = state.today.sessions.find(x => x.studentId === studentId && x.status === 'waiting');
+  const npc = s && state.npcs.find(n => n.id === npcId(s));
+  if (!s) return false;
+  s.status = 'leaving';
+  if (npc) {
+    npc.hold = false;
+    npc.mode = 'walk';
+    setPath(npc, { floor: 1, x: 1, y: s.entryY });
+  }
+  return true;
 }
 
 // 22:00：還在場的學生直接結算、全部離開

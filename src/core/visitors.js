@@ -27,6 +27,9 @@ export const SPOTS = {
   floor2Front: { floor: 2, x: 9, y: 3 }, // 2F 座位區前面（試教）
   toilet: { floor: 2, x: 4, y: 11 }, // 2F 廁所裡（S5）
   backdoor: { floor: 1, x: 17, y: 4 }, // 暗門 X（只有老師能走）
+  stairs: { floor: 1, x: 5, y: 10 }, // 1F 樓梯口（S6 跌倒）
+  pickup: { floor: 1, x: 4, y: 5 }, // 門口內側（P4 等家長、S7 等接）
+  street: { floor: 1, x: 0, y: 4 }, // 店門外的人行道（T2 老師還在路上，畫面上不顯示）
 };
 
 // 新的臨時 NPC：look 是外型鍵（parent / passerby / applicant / inspector），rng 決定從哪一列進門

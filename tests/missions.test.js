@@ -180,6 +180,7 @@ test('M7 two interviews, M8 three different soothed students, M9 one enrolment',
 
 test('soothe tally: a kind S1 choice counts, the cold one does not', () => {
   const g = fresh(14);
+  g.events.noTriggers = true;
   toMinute(g, hm(16, 40));
   const inst = spawnEvent(g, 'S1');
   choose(g, inst.id, 2); // 「哭完記得把講義寫完喔」

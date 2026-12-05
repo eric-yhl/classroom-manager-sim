@@ -2,19 +2,19 @@
 // 動畫（玩家走路補間、跳字、提示）不在這裡，由 main.js 自己管理。
 import { CONFIG } from '../data/config.js';
 import { START } from '../data/maps.js';
-import { createRng, deriveSeed } from './rng.js';
+import { createRng, deriveSeed, chance } from './rng.js';
 import { createClock, advanceMinutes, gameMinutesFor, nextDay, isLastDay, weekOf, weekdayIndexOf } from './clock.js';
 import { stepNpc, retryPath } from './npc.js';
 import { createStudents, buildSchedule, rebalanceSchedule, planDay, updateStudents, closeDay } from './students.js';
 import { createTeachers, buildRoster, planStaff, spawnTeachers, updateTeachers } from './teachers.js';
 import { createEventState, tickEvents, endDayEvents, dropEphemeral, createInstance } from './eventEngine.js';
 import { updateVisitors, npcSpeed } from './visitors.js';
-import { startWeekGoals, evaluateWeek, finishGame, gameOverReason, avgSatisfaction } from './goals.js';
+import { startWeekGoals, evaluateWeek, finishGame, gameOverReason, avgSatisfaction, autoCompleteTrash } from './goals.js';
 import { createMissionState, issueMission, missionsTick } from './missions.js';
 import { planManagerVisit, startManagerDay, managerTick } from './managerVisit.js';
 import { missionById } from '../data/missions.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6; // 6：Phase F1（closedDays、timers、today.closed／rainy、老師 leaveBonus）
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
@@ -50,7 +50,9 @@ export function createGame({ managerId, seed = 1 }) {
     appointments: [], // 約好的家長面談 { id, studentId, taskId, day, minute, status }
     inspection: null, // A1：{ day, minute, flags { poster, trash, toilet }, status }
     inspections: [], // 訪查結果（Phase D 計分用）
-    flags: {},
+    flags: {}, // 整局的旗標（G4 前任筆記 oldNotes）
+    closedDays: [], // 颱風停課日（A7，§7.2）
+    timers: [], // 檢查點計時器（P6 家長聊完才走、A5 區管看完才走）
     enrolledTotal: 0, // 整局新入會人數
     goalHistory: [], // 每週評價 { week, goals, count, points, failed, streak }
     nextWeekDifficulty: 'normal', // A5／G8 事件設定下週難度（Phase F）
@@ -87,15 +89,20 @@ export function startDay(state) {
     rebalanceSchedule(state); // 新班表的容量可能變小
   }
   if (weekdayIndexOf(day) === 0) startWeekGoals(state); // 週一 14:00 區管的週目標（§8）
+  // 颱風停課日（A7）：沒有學生、沒有老師、不算回數；倒垃圾日直接算完成（§7.2）。之後由 advanceDay 快轉到 22:00。
+  const closed = (state.closedDays ?? []).includes(day);
   const sessions = planDay(state);
   state.today = {
-    day, sessions, staff: {}, stats: emptyStats(), ended: false,
+    day, sessions, staff: {}, stats: emptyStats(), ended: false, closed,
+    rainy: !closed && chance(createRng(deriveSeed(state.seed, 'rain', day)), CONFIG.specials.rainChance), // 雨天才會有 P10
     absent: [], capacityBonus: 0, flags: {}, uncovered: {}, // T1 請假、代課、A3 影印機壞了…
     avgStart: Math.round(avgSatisfaction(state) * 10) / 10, // 結算畫面的平均滿意度變化
   };
-  state.today.staff = planStaff(state, sessions);
-  state.npcs = spawnTeachers(state);
+  state.today.staff = closed ? {} : planStaff(state, sessions);
+  state.npcs = closed ? [] : spawnTeachers(state);
   state.player = newPlayer();
+  state.timers = [];
+  if (closed) autoCompleteTrash(state, day);
   // 訊息匣的順序：週目標 → 加分任務 → 經理查店（M11）
   beginMission(state);
   startManagerDay(state);
@@ -202,6 +209,8 @@ export function advanceDay(state) {
   }
   nextDay(state.clock);
   startDay(state);
+  // 颱風停課日：整天快轉（所有檢查點照跑：22:00 的經理預告、加分任務判定、週五評價），直接顯示結算
+  if (state.today.closed) advanceGame(state, CONFIG.time.dayEnd - CONFIG.time.dayStart + 1);
   return state;
 }
 
