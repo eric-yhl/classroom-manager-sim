@@ -1,0 +1,433 @@
+// 上方資訊列（HTML）、右上的本週目標＋訊息匣、今日結算、結局畫面。只有文字改變時才動 DOM。
+import { CONFIG } from '../data/config.js';
+import { MANAGERS } from '../data/characters.js';
+import { ENDINGS, GAME_OVER_ENDINGS, GRADE_COLORS } from '../data/endings.js';
+import { clockInfo, formatTime, isLastDay, weekdayIndexOf } from '../core/clock.js';
+import { enrolledCount } from '../core/students.js';
+import { stepLocation, titleOf, isClosedDay } from '../core/eventEngine.js';
+import {
+  goalProgress, isTrashDay, trashRecord, avgSatisfaction, GAME_OVER_TEXT, DIFFICULTY_LABELS, TOTAL_WEEKS,
+} from '../core/goals.js';
+import { drawEndingScene } from './scenes.js';
+import { missionStatus, nextMissionDay } from '../core/missions.js';
+import { managerTomorrow, managerPresent } from '../core/managerVisit.js';
+import { deadlineLabel } from '../core/missions.js';
+import { nextDayWord } from '../core/clock.js';
+
+// 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
+export function commentRowText(state) {
+  const mg = state.manager;
+  if (!mg) return '';
+  if (mg.status === 'left') return mg.commentText ?? '';
+  if (mg.status === 'visiting') return '經理正在店裡，看到你的補習班撐不下去……評語來不及寫。';
+  if (mg.status === 'cancelled') return '颱風順延，經理這次沒來。';
+  return '經理還沒來查店。';
+}
+
+const MISSION_MAX = CONFIG.score.missionsMax;
+const STATUS_MARK = { done: '✓', failed: '✗', active: '…', cancelled: '–' };
+
+// 加分任務紀錄（訊息匣上方、結局）
+function missionHistoryList(state) {
+  const ul = el('ul', 'mission-hist');
+  for (const h of [...(state.missions?.history ?? [])].reverse()) {
+    const li = el('li', `mh-${h.status}`);
+    const pts = h.status === 'done' ? (h.awarded < h.points ? `+${h.awarded}（上限）` : `+${h.points}`) : `+${h.points}`;
+    li.append(el('span', 'mh-mark', STATUS_MARK[h.status] ?? '·'), el('span', 'mh-day', `第${h.day}天`),
+      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : h.status === 'cancelled' ? '取消' : pts));
+    if (h.status === 'cancelled') li.title = `${h.note ?? ''}，任務取消（不算失敗）`;
+    ul.append(li);
+  }
+  return ul;
+}
+
+const SLOTS = CONFIG.time.slots;
+const G = CONFIG.goals;
+
+function slotText(minute) {
+  const s = SLOTS.find(x => minute >= x.start && minute < x.end);
+  if (s) return { text: `第${s.id}堂 ${formatTime(s.start)}–${formatTime(s.end)}`, live: true };
+  if (minute < SLOTS[0].start) return { text: `準備中・${formatTime(SLOTS[0].start)} 上課`, live: false };
+  const next = SLOTS.find(x => minute < x.start);
+  if (next) return { text: `下課・${formatTime(next.start)} 第${next.id}堂`, live: false };
+  return { text: '今天的課結束了', live: false };
+}
+
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+const signed = n => (n > 0 ? `+${n}` : `${n}`);
+export function goalValueText(p) {
+  if (p.signed) return `${signed(p.value)}／+${p.target}`;
+  return p.closed ? `${p.value}／${p.target}（停課 −${p.closed}）` : `${p.value}／${p.target}`;
+}
+
+// 今天倒垃圾的狀況（目標欄的小字、結算）
+function trashNote(state) {
+  const day = state.clock.day;
+  if (!isTrashDay(day)) return null;
+  const rec = trashRecord(state, day);
+  if (!rec) return `今天 ${formatTime(G.trashMinute)}`;
+  if (rec.status === 'pending') return '進行中！';
+  return null;
+}
+
+export function trashResultText(rec) {
+  if (!rec) return null;
+  if (rec.status === 'done') return `準時完成（${formatTime(rec.minute)} 拿到門口）`;
+  if (rec.status === 'auto') return "停課日，自動算完成";
+  if (rec.status === 'failed') return `沒趕上垃圾車：在座的學生 ${G.trashFailPenalty}%，這次不算`;
+  return null;
+}
+
+export function createHud(doc = document) {
+  const $ = id => doc.getElementById(id);
+  const fields = {
+    floor: $('floor-label'), day: $('hud-day'), clock: $('hud-clock'), slot: $('hud-slot'),
+    enrolled: $('hud-enrolled'), weekly: $('hud-weekly'), interviews: $('hud-interviews'), offfloor: $('offfloor'),
+  };
+  let last = {};
+  const set = (k, v) => {
+    if (last[k] === v) return;
+    last[k] = v;
+    fields[k].textContent = v;
+  };
+  const summary = $('summary');
+  const summaryBody = $('summary-body');
+  const summaryTitle = $('summary-title');
+  const final = $('final');
+  const finalBody = $('final-body');
+  const finalTitle = $('final-title');
+  const goalsTitle = doc.querySelector('.goals-title');
+  const goalsList = doc.querySelector('.goals-list');
+  const inboxBtn = $('inbox-btn');
+  const inboxCount = doc.querySelector('.inbox-count');
+  const inboxEl = $('inbox');
+  const inboxList = doc.querySelector('.inbox-list');
+
+  function updateGoals(state) {
+    const prog = goalProgress(state);
+    const note = trashNote(state);
+    const g = state.week.goals;
+    const diff = g && g.difficulty !== 'normal' ? `（${DIFFICULTY_LABELS[g.difficulty]}）` : '';
+    const title = `第${state.week.number}週目標${diff}`;
+    const missions = missionStatus(state);
+    const present = managerPresent(state);
+    const mood = present ? state.manager.mood : null;
+    const msig = missions.map(m => `${m.id}${m.progress}${m.deadline}`).join(',');
+    const sig = `${title}|${prog.map(p => `${p.id}${p.value}${p.target}`).join(',')}|${note}|${msig}|${state.bonus.missions}|${present}${mood}`;
+    if (last.goals !== sig) {
+      last.goals = sig;
+      goalsTitle.textContent = title;
+      const rows = prog.map(p => {
+        const li = el('li', p.met ? 'met' : null);
+        li.append(el('span', 'g-label', p.label));
+        if (p.id === 'trash' && note) li.append(el('span', 'g-note', note));
+        li.append(el('span', 'g-val', goalValueText(p)));
+        return li;
+      });
+      // 加分任務（§9.1）：目前的任務、進度、期限；沒有任務時顯示累計
+      for (const m of missions) {
+        const li = el('li', `mission${m.id === 'M11' ? ' m11' : ''}`);
+        li.title = `加分任務：${m.title}（+${m.points}）`;
+        const head = el('span', 'm-head');
+        head.append(el('span', 'm-star', '★'), el('span', 'm-title', m.title), el('span', 'm-short', m.short), el('span', 'm-pts', `+${m.points}`));
+        const sub = el('span', 'm-sub');
+        if (m.progress) sub.append(el('span', 'm-prog', m.progress));
+        sub.append(el('span', 'm-dl', m.deadline));
+        li.append(head, sub);
+        rows.push(li);
+      }
+      if (present) {
+        const li = el('li', 'manager');
+        li.append(el('span', 'm-head', '經理巡店中（到 21:00）'), el('span', 'm-sub', `經理心情 ${signed(mood)}`));
+        rows.push(li);
+      }
+      if (!missions.some(m => m.id !== 'M11')) {
+        const next = nextMissionDay(state.clock.day);
+        const li = el('li', 'mission idle');
+        li.append(el('span', 'm-head', `★ 加分 +${state.bonus.missions}／${MISSION_MAX}`),
+          el('span', 'm-sub', next ? `下一個任務：第${next}天` : '沒有新任務了'));
+        rows.push(li);
+      }
+      goalsList.replaceChildren(...rows);
+    }
+    const unread = Math.max(0, (state.inbox?.length ?? 0) - (state.inboxRead ?? 0));
+    if (last.unread !== unread) {
+      last.unread = unread;
+      inboxCount.textContent = unread ? String(unread) : '';
+      inboxBtn.classList.toggle('unread', unread > 0);
+    }
+  }
+
+  return {
+    // 新遊戲／讀檔：清掉快取的文字
+    reset() { last = {}; },
+
+    update(state, floor) {
+      const i = clockInfo(state.clock);
+      set('floor', `${floor}F`);
+      set('day', `第${i.day}天（第${i.week}週・星期${i.weekday}）`);
+      set('clock', formatTime(state.clock.minute));
+      const s = slotText(state.clock.minute);
+      set('slot', s.text);
+      if (last.live !== s.live) {
+        last.live = s.live;
+        fields.slot.classList.toggle('live', s.live);
+      }
+      set('enrolled', `在籍 ${enrolledCount(state)} 人`);
+      set('weekly', `本週回數 ${state.week.sessionsAttended}`);
+      set('interviews', `面談 ${state.week.interviewsDone}`);
+      // 另一層樓的事件（§10）
+      // 全館事件（A5 區管巡店）：地圖上沒有地點，在這裡顯示「！」，走到哪裡按互動鍵都可以處理
+      let other = 0;
+      let global = null;
+      for (const inst of state.events.active) {
+        if (inst.ephemeral || inst.kind === 'mission') continue;
+        const loc = stepLocation(state, inst);
+        if (loc.kind === 'global') global ??= inst;
+        else if (loc.floor && loc.floor !== floor) other += 1;
+      }
+      const parts = [];
+      if (global) parts.push(`！全館：${titleOf(state, global)}（按 E）`);
+      if (other) parts.push(floor === 1 ? `⬆ 2F 有事件 (${other})` : `⬇ 1F 有事件 (${other})`);
+      const off = parts.join('　');
+      set('offfloor', off);
+      if (last.offShown !== !!off) {
+        last.offShown = !!off;
+        fields.offfloor.hidden = !off;
+      }
+      // 只有全館事件的提示可以點（點了開對話框）；「⬆ 2F 有事件」只是提示，不顯示手指游標
+      if (last.offClickable !== !!global) {
+        last.offClickable = !!global;
+        fields.offfloor.classList.toggle('clickable', !!global);
+        fields.offfloor.title = global ? '點這裡處理全館事件' : '';
+      }
+      updateGoals(state);
+    },
+
+    // 訊息匣：打開就算讀過
+    get inboxOpen() { return !inboxEl.hidden; },
+    toggleInbox(state, open = inboxEl.hidden) {
+      inboxEl.hidden = !open;
+      if (!open) return;
+      state.inboxRead = state.inbox.length;
+      const hist = el('li', 'ib-missions');
+      hist.append(el('div', 'ib-head', `加分任務紀錄（+${state.bonus.missions}／${MISSION_MAX}）`));
+      if (state.missions?.history?.length) hist.append(missionHistoryList(state));
+      inboxList.replaceChildren(hist, ...[...state.inbox].reverse().map(m => {
+        const li = el('li');
+        li.append(el('div', 'ib-head', `第${m.day}天 ${formatTime(m.minute)}・${m.from}：${m.title}`), el('div', null, m.text));
+        return li;
+      }));
+    },
+
+    showSummary(state) {
+      const i = clockInfo(state.clock);
+      const st = state.today.stats;
+      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}`;
+      summaryBody.replaceChildren();
+      if (state.today.closed) {
+        // A7：停課日直接快轉到結算（§7.2）
+        const box = el('div', 'closed-day');
+        box.append(el('strong', null, '🌀 颱風停課'), el('p', null, '今天全市停班停課，補習班休息一天。沒有學生來上課（不算回數），但這天仍算在 20 天裡。'
+          + (isTrashDay(i.day) ? '今天的倒垃圾自動算完成。' : '')));
+        // 停課期間照樣有區管的訊息（週目標、加分任務、經理），快轉時沒看到 → 列在這裡
+        const msgs = (state.inbox ?? []).filter(m => m.day === i.day);
+        if (msgs.length) {
+          box.append(el('p', 'muted', '停課期間收到的訊息：'));
+          const ul = el('ul', 'closed-msgs');
+          for (const m of msgs) ul.append(el('li', null, `${m.from}：${m.title}`));
+          box.append(ul);
+        }
+        summaryBody.append(box);
+      }
+      const avgNow = avgSatisfaction(state);
+      const avgDelta = Math.round((avgNow - (state.today.avgStart ?? avgNow)) * 10) / 10;
+      const kpis = el('div', 'kpis');
+      for (const [label, value] of [['今日到課', `${st.attended} 堂`], ['本週回數', `${state.week.sessionsAttended}`],
+        ['在籍', `${enrolledCount(state)} 人`], ['本週面談', `${state.week.interviewsDone} 次`],
+        ['平均滿意度', `${Math.round(avgNow)}%（${avgDelta >= 0 ? '+' : ''}${avgDelta}）`],
+        ['入會／休會', `+${(st.enrolled ?? []).length} ／ −${st.withdrawals.length}`]]) {
+        const k = el('div', 'kpi');
+        k.append(el('span', 'kpi-label', label), el('strong', null, value));
+        kpis.append(k);
+      }
+      summaryBody.append(kpis);
+      if (st.drift) summaryBody.append(el('p', 'muted', `日子久了，學生的新鮮感慢慢下降：滿意度 ${CONFIG.students.driftFloor}% 以上的學生 ${signed(st.drift)}%（已算在上面的平均裡）。`));
+
+      // 本週目標（§8）
+      const prog = goalProgress(state);
+      if (prog.length) {
+        summaryBody.append(el('h3', null, `第${state.week.number}週目標`));
+        const ul = el('ul', 'goal-rows');
+        for (const p of prog) {
+          const li = el('li', p.met ? 'met' : null);
+          li.append(el('span', 'g-mark', p.met ? '✓' : '・'), el('span', null, p.label), el('span', 'g-val', goalValueText(p)));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+      const trash = trashResultText(trashRecord(state, i.day));
+      if (trash) summaryBody.append(el('p', trashRecord(state, i.day).status === 'failed' ? 'bad' : 'muted', `倒垃圾：${trash}`));
+
+      if ((st.enrolled ?? []).length) {
+        summaryBody.append(el('h3', null, '新入會'));
+        summaryBody.append(el('p', null, st.enrolled.map(e => e.name).join('、')));
+      }
+
+      summaryBody.append(el('h3', null, '滿意度變化'));
+      if (!st.changes.length) {
+        summaryBody.append(el('p', 'muted', '今天沒有學生上課。'));
+      } else {
+        const ul = el('ul', 'changes');
+        for (const c of st.changes) {
+          const li = el('li');
+          li.append(el('span', 'who', c.name), el('span', 'val', `${c.before}% → ${c.after}%`),
+            el('span', c.delta >= 0 ? 'delta up' : 'delta down', `${signed(c.delta)}%`));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+
+      summaryBody.append(el('h3', null, '休會'));
+      summaryBody.append(el('p', st.withdrawals.length ? 'bad' : 'muted',
+        st.withdrawals.length ? st.withdrawals.map(w => w.name).join('、') : '沒有學生休會。'));
+      const todays = state.events.history.filter(h => h.day === i.day && h.text);
+      if (todays.length) {
+        summaryBody.append(el('h3', null, '今天處理的事'));
+        const ul = el('ul', 'eventlist');
+        for (const h of todays.slice(0, 8)) {
+          const li = el('li', `h-${h.outcome}`);
+          li.append(el('span', 'who', h.title), el('span', 'val', h.text));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+      // 加分任務（§9.1）：今天結束的、還在進行的
+      const dayStart = (i.day - 1) * 1440;
+      const ms = (state.missions?.history ?? []).filter(h => h.status === 'active' || (h.endedAbs != null && h.endedAbs >= dayStart));
+      if (ms.length) {
+        summaryBody.append(el('h3', null, `加分任務（累計 +${state.bonus.missions}／${MISSION_MAX}）`));
+        const ul = el('ul', 'goal-rows');
+        for (const h of ms) {
+          const li = el('li', h.status === 'done' ? 'met' : null);
+          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : h.status === 'cancelled' ? `取消（${h.note ?? ''}）` : `進行中（${deadlineLabel(state, h)}）`;
+          li.append(el('span', 'g-mark', STATUS_MARK[h.status]), el('span', null, h.title), el('span', 'g-val', right));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+      // 經理查店（§9.2）
+      const mg = state.manager;
+      if (mg?.status === 'left' && mg.day === i.day) {
+        summaryBody.append(el('h3', null, `經理查店：評語 ${signed(mg.comment)}`));
+        summaryBody.append(el('p', mg.comment < 0 ? 'bad' : null, mg.commentText));
+      }
+      if (managerTomorrow(state)) {
+        summaryBody.append(el('p', 'warn manager-preview', `${nextDayWord(i.day)}經理要來！（第${mg.day}天 15:00–21:00）事情別放著逾時。`));
+      }
+      if (state.inspection) {
+        summaryBody.append(el('p', 'warn', `第${state.inspection.day}天 ${formatTime(state.inspection.minute)} 教育局訪查！`));
+      }
+      if (isClosedDay(state, i.day + 1)) {
+        summaryBody.append(el('p', 'warn', `🌀 ${nextDayWord(i.day)}（第${i.day + 1}天）颱風停課，補習班休息。`));
+      }
+      if (st.meetings.length) {
+        summaryBody.append(el('h3', null, '需要聯絡家長面談'));
+        summaryBody.append(el('p', 'warn', st.meetings.map(m => m.name).join('、')));
+      }
+
+      // 週五：本週評價
+      const rec = weekdayIndexOf(i.day) === CONFIG.time.daysPerWeek - 1
+        ? state.goalHistory.find(h => h.week === state.week.number) : null;
+      if (rec) {
+        const box = el('div', 'week-eval');
+        box.append(el('h3', null, `第${rec.week}週評價`));
+        box.append(el('p', 'pts', `達成 ${rec.count}／3 項 → +${rec.points} 分`));
+        if (rec.gameOver) {
+          box.append(el('p', 'bad', `連續 ${rec.streak} 週沒有達標……按繼續後，遊戲會提早結束。`));
+        } else if (rec.warning) {
+          box.append(el('p', 'bad', '⚠ 這週目標失敗。再一週未達標就會提早結束！'));
+        } else if (rec.failed && rec.week === 1) {
+          box.append(el('p', 'warn', '第一週先熟悉環境，不算進連續失敗。下週加油！'));
+        } else if (rec.failed) {
+          box.append(el('p', 'warn', '這週目標失敗了。'));
+        }
+        summaryBody.append(box);
+      }
+
+      const tomorrow = isLastDay(state.clock)
+        ? '這是最後一天。按繼續看結局。'
+        : state.pendingGameOver ? '' : `明天：第${i.day + 1}天（星期${CONFIG.time.weekdays[weekdayIndexOf(i.day + 1)]}）${weekdayIndexOf(i.day + 1) === 0 ? '・新的一週' : ''}`;
+      if (tomorrow) summaryBody.append(el('p', 'next', tomorrow));
+      summary.hidden = false;
+      $('summary-next').focus({ preventScroll: true });
+    },
+
+    hideSummary() {
+      summary.hidden = true;
+      $('summary-next').blur();
+    },
+
+    hideFinal() { final.hidden = true; },
+
+    // 結局（§9）：插圖、評等、文字、分數明細；提早結束顯示原因與統計
+    showFinal(state) {
+      const e = state.ending;
+      finalBody.replaceChildren();
+      if (!e) { // 不應該發生；保險
+        finalBody.append(el('p', null, '遊戲結束。'));
+        final.hidden = false;
+        return;
+      }
+      const over = e.kind === 'gameover';
+      const end = ENDINGS[e.grade];
+      finalTitle.textContent = over ? '提早結束' : `${CONFIG.time.totalDays} 天結束`;
+      const art = el('canvas', 'ending-art');
+      drawEndingScene(art, e.grade, state.managerId);
+      finalBody.append(art);
+      if (over) finalBody.append(el('div', 'gameover-badge', `GAME OVER：${GAME_OVER_TEXT[e.reason] ?? ''}`));
+      const head = el('div', 'ending-head');
+      const badge = el('div', 'grade', e.grade);
+      badge.style.background = GRADE_COLORS[e.grade];
+      const ht = el('div');
+      ht.append(el('div', 'ending-title', end.title),
+        el('div', 'ending-sub', `${MANAGERS[state.managerId]?.name ?? ''}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
+      head.append(badge, ht);
+      finalBody.append(head);
+      finalBody.append(el('p', 'ending-text', over ? `${GAME_OVER_ENDINGS[e.reason] ?? ''}\n\n${end.text}` : end.text));
+
+      const s = e.score;
+      const table = el('table', 'score-table');
+      const row = (label, detail, value, cls) => {
+        const tr = el('tr', cls);
+        tr.append(el('td', null, label), el('td', 'detail', detail), el('td', null, value));
+        table.append(tr);
+      };
+      const weeks = state.goalHistory ?? [];
+      row('每週目標', `${weeks.length}／${TOTAL_WEEKS} 週已評價`, `${s.weekly}／40`);
+      row('招生', `新入會 ${s.newStudents} 人 × ${CONFIG.score.perEnrol}`, `${s.enrol}／30`);
+      row('平均滿意度', `在籍 ${e.enrolled} 人平均 ${s.avg}% × 0.3`, `${s.satisfaction}／30`);
+      const mh = state.missions?.history ?? [];
+      const doneN = mh.filter(h => h.status === 'done').length;
+      row('區管加分任務', `完成 ${doneN}／${mh.length} 項（最多 +${MISSION_MAX}）`, `+${s.missions}`, 'bonus-row');
+      row('經理評語', commentRowText(state), signed(s.comment), 'bonus-row');
+      row('總分', '', String(s.total), 'total');
+      finalBody.append(el('h3', null, over ? '目前的統計' : '分數明細'), table);
+      if (mh.length) finalBody.append(el('h3', null, '加分任務'), missionHistoryList(state));
+      if (weeks.length) {
+        const w = el('div', 'weeks');
+        for (const h of weeks) w.append(el('span', null, `第${h.week}週 ${h.count}/3 → +${h.points}`));
+        finalBody.append(w);
+      }
+      finalBody.append(el('p', 'muted', `面談家長共 ${e.interviewsTotal} 次。`));
+      final.hidden = false;
+      $('btn-again').focus({ preventScroll: true });
+    },
+  };
+}

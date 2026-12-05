@@ -94,3 +94,14 @@ export function seatAt(x, y) {
   const s = SEAT_LIST.find(s => s.x === x && s.y === y);
   return s ? { ...s } : null;
 }
+
+// 裝飾家具的碰撞（畫在地板上的家具，地圖字元本身是可走的格子）
+export const BLOCKED_DECOR = {
+  1: [[16, 0], [17, 0], [16, 1], [17, 1], [17, 2], [17, 6], [17, 7]], // 沙發、矮桌、植物、飲水機
+  2: [[4, 12], [6, 12]], // 馬桶、洗手台
+};
+const BLOCKED_SET = new Set(Object.entries(BLOCKED_DECOR).flatMap(([f, list]) => list.map(([x, y]) => `${f}:${x},${y}`)));
+
+export function isDecorBlocked(floor, x, y) {
+  return BLOCKED_SET.has(`${floor}:${x},${y}`);
+}
