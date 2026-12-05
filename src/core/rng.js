@@ -33,3 +33,19 @@ export function shuffle(r, arr) {
 export function chance(r, p) {
   return rand(r) < p;
 }
+
+// 由主種子和幾個部分（字串或數字）混出一個新的種子，例如 deriveSeed(seed, 'day', 3)。
+// 每一天的計畫用自己的種子，就不會受到之前用了多少亂數（例如畫面更新頻率）影響。
+export function deriveSeed(seed, ...parts) {
+  let h = (seed >>> 0) ^ 0x9e3779b9;
+  for (const p of parts) {
+    const s = String(p);
+    for (let i = 0; i < s.length; i++) {
+      h = Math.imul(h ^ s.charCodeAt(i), 0x85ebca6b);
+      h ^= h >>> 13;
+    }
+    h = Math.imul(h ^ 0x2f, 0xc2b2ae35);
+    h ^= h >>> 16;
+  }
+  return h >>> 0;
+}

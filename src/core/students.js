@@ -3,9 +3,9 @@ import { CONFIG } from '../data/config.js';
 import { GIRL_NAMES, BOY_NAMES, HAIR_COLORS, SHIRT_COLORS, SKIN_COLORS } from '../data/names.js';
 import { seats, tileAt, FLOORS } from '../data/maps.js';
 import { rand, randInt, pick, shuffle, chance } from './rng.js';
-import { createNpc, setPath, isMoving } from './npc.js';
+import { createNpc, setPath, atTarget } from './npc.js';
 import { weekdayIndexOf } from './clock.js';
-import { slotCapacity } from './teachers.js';
+import { rosterCapacity } from './teachers.js';
 
 const C = CONFIG.students;
 const SLOTS = CONFIG.time.slots;
@@ -73,7 +73,7 @@ export function buildSchedule(rng, students, teachers, roster) {
       const cands = [];
       for (let wd = 0; wd < days; wd++) {
         if (myDays.has(wd)) continue;
-        const cap = slotCapacity(teachers, roster, wd);
+        const cap = rosterCapacity(teachers, roster[wd]);
         for (const s of SLOTS) {
           const n = used.get(key(wd, s.id))?.size ?? 0;
           if (n < cap) cands.push({ wd, slot: s.id, n });
@@ -90,7 +90,55 @@ export function buildSchedule(rng, students, teachers, roster) {
       schedule.push({ studentId: st.id, weekday: c.wd, slot: c.slot, seat });
     }
   }
-  return schedule.sort((a, b) => a.weekday - b.weekday || a.slot - b.slot || a.seat - b.seat);
+  return schedule.sort(byWhen);
+}
+
+const byWhen = (a, b) => a.weekday - b.weekday || a.slot - b.slot || a.seat - b.seat;
+
+// 班表換了（每週一）之後重新檢查容量：超過的課移到同一天的其他時段，不行就移到別天有空位的時段
+// （學生同一天不排兩堂）。真的沒地方放才拿掉這堂。
+export function rebalanceSchedule(state) {
+  const rng = state.rng.plan;
+  const days = CONFIG.time.daysPerWeek;
+  const seatNums = seats().map(s => s.num);
+  const cap = wd => rosterCapacity(state.teachers, state.roster[wd] ?? []);
+  const at = (wd, slot) => state.schedule.filter(e => e.weekday === wd && e.slot === slot);
+  let changed = false;
+  for (let wd = 0; wd < days; wd++) {
+    for (const s of SLOTS) {
+      let here = at(wd, s.id);
+      while (here.length > cap(wd)) {
+        const e = here[here.length - 1];
+        const mine = state.schedule.filter(x => x.studentId === e.studentId && x !== e).map(x => x.weekday);
+        const cands = [];
+        for (let w2 = 0; w2 < days; w2++) {
+          if (w2 !== wd && mine.includes(w2)) continue;
+          if (w2 === wd && mine.includes(wd)) continue;
+          for (const s2 of SLOTS) {
+            if (w2 === wd && s2.id === s.id) continue;
+            const n = at(w2, s2.id).length;
+            if (n < cap(w2)) cands.push({ w2, slot: s2.id, n, same: w2 === wd ? 0 : 1 });
+          }
+        }
+        if (cands.length) {
+          // 同一天優先，其次人數最少
+          cands.sort((a, b) => a.same - b.same || a.n - b.n);
+          const best = cands.filter(c => c.same === cands[0].same && c.n === cands[0].n);
+          const c = pick(rng, best);
+          const taken = new Set(at(c.w2, c.slot).map(x => x.seat));
+          e.weekday = c.w2;
+          e.slot = c.slot;
+          e.seat = pick(rng, seatNums.filter(n => !taken.has(n)));
+        } else {
+          state.schedule.splice(state.schedule.indexOf(e), 1);
+        }
+        changed = true;
+        here = at(wd, s.id);
+      }
+    }
+  }
+  if (changed) state.schedule.sort(byWhen);
+  return changed;
 }
 
 // 今天的課：決定每位學生幾點出發（大多提早 5–15 分鐘，有些人遲到）
@@ -100,24 +148,20 @@ export function planDay(state) {
     .filter(e => e.weekday === wd && studentById(state, e.studentId)?.status === 'enrolled')
     .map(e => {
       const slot = slotById(e.slot);
-      const late = chance(state.rng, C.lateChance);
+      const rng = state.rng.plan;
+      const late = chance(rng, C.lateChance);
       const spawnAt = late
-        ? slot.start + randInt(state.rng, 1, C.lateMaxMin)
-        : slot.start - randInt(state.rng, C.arriveEarlyMin, C.arriveEarlyMax) - rand(state.rng);
+        ? slot.start + randInt(rng, 1, C.lateMaxMin)
+        : slot.start - randInt(rng, C.arriveEarlyMin, C.arriveEarlyMax) - rand(rng);
       return {
         studentId: e.studentId, slot: e.slot, seat: e.seat, spawnAt,
-        entryY: pick(state.rng, ENTRY_ROWS), status: 'pending', incidents: 0, delta: 0,
+        entryY: pick(rng, ENTRY_ROWS), status: 'pending', incidents: 0, delta: 0,
       };
     })
     .sort((a, b) => a.spawnAt - b.spawnAt);
 }
 
 const npcId = s => `s${s.studentId}-${s.slot}`;
-
-function exitPath(npc, entryY) {
-  setPath(npc, { floor: 1, x: 1, y: entryY });
-  npc.path.push({ floor: 1, x: 0, y: entryY }); // 最後一步走出店門，到人行道上
-}
 
 // 一堂課結束：套用這堂課累積的變化（沒發生任何問題 +2%），本週回數 +1，再檢查門檻
 export function applySessionResult(state, session) {
@@ -164,11 +208,14 @@ function leave(state, s, npc, events) {
   const delta = applySessionResult(state, s);
   const spot = seatSpot(s.seat);
   events.push({ type: 'satisfaction', studentId: s.studentId, npcId: npc.id, delta, floor: spot.seat.floor, x: spot.seat.x, y: spot.seat.y });
+  if (npc.mode === 'seated') {
+    // 從座位站起來，回到旁邊的走道
+    npc.floor = spot.aisle.floor;
+    npc.x = spot.aisle.x;
+    npc.y = spot.aisle.y;
+  }
   npc.mode = 'walk';
-  npc.floor = spot.aisle.floor;
-  npc.x = spot.aisle.x;
-  npc.y = spot.aisle.y;
-  exitPath(npc, s.entryY);
+  setPath(npc, { floor: 1, x: 1, y: s.entryY }); // 走到店門口（門口 E 的左欄）
   s.status = 'leaving';
 }
 
@@ -193,7 +240,7 @@ export function updateStudents(state, minute) {
     if (!npc) continue;
     if ((s.status === 'coming' || s.status === 'seated') && minute >= slot.end) {
       leave(state, s, npc, events);
-    } else if (s.status === 'coming' && !isMoving(npc)) {
+    } else if (s.status === 'coming' && atTarget(npc)) {
       const spot = seatSpot(s.seat);
       npc.mode = 'seated';
       npc.floor = spot.seat.floor;
@@ -201,7 +248,12 @@ export function updateStudents(state, minute) {
       npc.y = spot.seat.y;
       npc.facing = spot.facing;
       s.status = 'seated';
-    } else if (s.status === 'leaving' && !isMoving(npc)) {
+    } else if (s.status === 'leaving' && atTarget(npc)) {
+      // 最後一步走出店門，到人行道上（地圖外，所以不用找路）
+      npc.path = [{ floor: 1, x: 0, y: s.entryY }];
+      npc.target = { floor: 1, x: 0, y: s.entryY };
+      s.status = 'exiting';
+    } else if (s.status === 'exiting' && atTarget(npc)) {
       state.npcs.splice(state.npcs.indexOf(npc), 1);
       s.status = 'done';
     }

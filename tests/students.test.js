@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRng } from '../src/core/rng.js';
 import { createStudents, buildSchedule, seatSpot, applySessionResult, enrolledCount, ENTRY_ROWS } from '../src/core/students.js';
-import { createTeachers, buildRoster, slotCapacity } from '../src/core/teachers.js';
+import { createTeachers, buildRoster, rosterCapacity } from '../src/core/teachers.js';
 import { createGame } from '../src/core/state.js';
 import { isWalkable } from '../src/core/movement.js';
 import { seats } from '../src/data/maps.js';
 import { runUntil } from './helpers.js';
+import { setPath } from '../src/core/npc.js';
 
 test('20 students with unique names, looks and 70-90 satisfaction', () => {
   const list = createStudents(createRng(5));
@@ -38,7 +39,7 @@ test('schedule: 2 sessions per student on different weekdays, unique seats, with
       for (const slot of [1, 2, 3]) {
         const here = sch.filter(e => e.weekday === wd && e.slot === slot);
         assert.equal(new Set(here.map(e => e.seat)).size, here.length, 'seat used twice');
-        assert.ok(here.length <= slotCapacity(teachers, roster, wd));
+        assert.ok(here.length <= rosterCapacity(teachers, roster[wd]));
         loads.push(here.length);
       }
     }
@@ -134,7 +135,7 @@ test('lifecycle: students walk in, sit at their seat during the slot, leave with
   runUntil(g, 16 * 60 + 55);
   for (const s of first) {
     assert.equal(s.status, 'seated', `student ${s.studentId}`);
-    const npc = g.npcs.find(n => n.ref === s.studentId);
+    const npc = g.npcs.find(n => n.kind === 'student' && n.ref === s.studentId);
     const spot = seatSpot(s.seat);
     assert.deepEqual([npc.floor, npc.x, npc.y, npc.mode], [2, spot.seat.x, spot.seat.y, 'seated']);
   }
@@ -152,4 +153,22 @@ test('lifecycle: students walk in, sit at their seat during the slot, leave with
     assert.equal(s.status, 'done');
     assert.equal(g.npcs.find(n => n.id === `s${s.studentId}-1`), undefined);
   }
+});
+
+test('a student whose path is blocked does not teleport onto the seat', () => {
+  const g = createGame({ managerId: 'female', seed: 4 });
+  let npc;
+  for (let m = 15 * 60 + 50; !npc && m < 16 * 60 + 40; m += 1) {
+    runUntil(g, m);
+    npc = g.npcs.find(n => n.kind === 'student' && n.floor === 1 && n.x > 0);
+  }
+  assert.ok(npc, 'a student is walking on 1F');
+  const s = g.today.sessions.find(x => `s${x.studentId}-${x.slot}` === npc.id);
+  setPath(npc, { floor: 1, x: 17, y: 4 }); // 學生走不到暗門
+  const at = [npc.floor, npc.x, npc.y];
+  runUntil(g, g.clock.minute + 10);
+  // 走完正在走的那一步之後就停下，不會出現在座位上
+  assert.ok(Math.abs(npc.x - at[1]) + Math.abs(npc.y - at[2]) <= 1 && npc.floor === at[0]);
+  assert.ok(!npc.path.length);
+  assert.equal(s.status, 'coming');
 });

@@ -42,8 +42,7 @@ export const CONFIG = {
     perDayMin: 3,
     perDayMax: 4,
     studentsPerTeacher: 4, // 一位老師一個時段最多帶 4 位學生
-    onFloorMin: 2, // 有學生的時段，至少 2 位在 2F
-    onFloorMax: 3,
+    onFloorMin: 2, // 有學生的時段，至少 2 位在 2F（學生多時 ceil(學生數 / 4) 位）
     goUpBeforeMin: 10, // 時段開始前 10 分鐘上樓
     tilesPerGameMinute: 1.5,
     wanderPauseMin: 3, // 在 2F 走道停留 3–8 分鐘再換位置

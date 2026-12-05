@@ -48,35 +48,41 @@ export function teacherById(state, id) {
   return state.teachers.find(t => t.id === id);
 }
 
-// 時段的學生上限 = min(座位數, 當天上班老師的容量合計)
-export function slotCapacity(teachers, roster, weekdayIndex) {
-  const cap = roster[weekdayIndex].reduce((sum, id) => sum + (teachers.find(t => t.id === id)?.capacity ?? 0), 0);
+// 一天的學生上限 = min(座位數, 當天上班老師的容量合計)。在場老師 = 當天上班的老師。
+export function rosterCapacity(teachers, ids) {
+  const cap = ids.reduce((sum, id) => sum + (teachers.find(t => t.id === id)?.capacity ?? 0), 0);
   return Math.min(CONFIG.seats, cap);
 }
 
-// 今天每個有學生的時段，派哪幾位老師上 2F（至少 2 位，學生多時 3 位）
+// 第 day 天、第 slot 堂最多幾位學生（用那一天的班表）。給之後的加課、新生入會用。
+// slot 目前不影響結果（每個時段的在場老師都一樣），保留參數讓之後可以按時段調整。
+export function slotCapacity(state, day, slot) {
+  return rosterCapacity(state.teachers, state.roster[weekdayIndexOf(day)] ?? []);
+}
+
+// 今天每個有學生的時段，派幾位老師上 2F：max(2, ceil(學生數 / 4))，最多就是當天上班的人數
 export function planStaff(state, sessions) {
   const onDuty = state.roster[weekdayIndexOf(state.clock.day)];
   const staff = {};
-  let turn = shuffle(state.rng, [...onDuty]);
+  let turn = shuffle(state.rng.plan, [...onDuty]);
   for (const s of SLOTS) {
     const n = sessions.filter(x => x.slot === s.id).length;
     if (!n) continue;
-    const want = Math.min(onDuty.length, Math.max(C.onFloorMin, Math.min(C.onFloorMax, Math.ceil(n / C.studentsPerTeacher))));
+    const want = Math.min(onDuty.length, Math.max(C.onFloorMin, Math.ceil(n / C.studentsPerTeacher)));
     staff[s.id] = turn.slice(0, want).sort((a, b) => a - b);
     turn = [...turn.slice(want), ...turn.slice(0, want)]; // 輪流
   }
   return staff;
 }
 
-// 上班的老師 14:00 在休息區
+// 上班的老師 14:00 在休息區（站的位置只是外觀，用 ambient 亂數）
 export function spawnTeachers(state) {
   const onDuty = state.roster[weekdayIndexOf(state.clock.day)];
   // 盡量不站在彼此旁邊（隔一格以上），站不下才擠在一起
   let spots = [];
   let pool = [];
   for (let attempt = 0; attempt < 20 && spots.length < onDuty.length; attempt++) {
-    pool = shuffle(state.rng, [...REST_TILES]);
+    pool = shuffle(state.rng.ambient, [...REST_TILES]);
     const picked = [];
     for (const t of pool) {
       if (picked.every(s => Math.abs(s.x - t.x) + Math.abs(s.y - t.y) >= 2)) picked.push(t);
@@ -109,7 +115,7 @@ function goTo(state, npc, tiles) {
   const others = state.npcs.filter(n => n !== npc && n.kind === 'teacher').map(n => n.path[n.path.length - 1] ?? n);
   const near = t => others.some(o => o.floor === t.floor && Math.abs(o.x - t.x) + Math.abs(o.y - t.y) <= 1);
   const free = tiles.filter(t => !near(t));
-  setPath(npc, pick(state.rng, free.length ? free : tiles), TEACHER_PATH);
+  setPath(npc, pick(state.rng.ambient, free.length ? free : tiles), TEACHER_PATH);
 }
 
 export function updateTeachers(state, minute, dm) {
@@ -127,7 +133,7 @@ export function updateTeachers(state, minute, dm) {
     npc.wait -= dm;
     if (npc.wait <= 0) {
       goTo(state, npc, AISLE_TILES);
-      npc.wait = randInt(state.rng, C.wanderPauseMin, C.wanderPauseMax);
+      npc.wait = randInt(state.rng.ambient, C.wanderPauseMin, C.wanderPauseMax);
     }
   }
 }

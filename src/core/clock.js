@@ -14,11 +14,21 @@ export function slotAt(minute) {
 
 // dtMs：現實經過的毫秒（先限制在 maxFrameMs）；speed：除錯用的時間倍率。
 // 回傳這段時間內發生的事件：slotStart、slotEnd、dayEnded。
-export function advanceClock(clock, dtMs, { speed = 1 } = {}) {
-  if (clock.ended) return [];
+export function advanceClock(clock, dtMs, opts = {}) {
+  return advanceMinutes(clock, gameMinutesFor(dtMs, opts));
+}
+
+// 現實經過的毫秒 → 遊戲分鐘（先把 dt 限制在 maxFrameMs，再乘上 speed）
+export function gameMinutesFor(dtMs, { speed = 1 } = {}) {
   const dt = Math.min(Math.max(0, dtMs || 0), T.maxFrameMs);
+  return (dt * speed) / MS_PER_GAME_MINUTE;
+}
+
+// 直接推進幾個遊戲分鐘（stepGame 用來切成小步）
+export function advanceMinutes(clock, minutes) {
+  if (clock.ended) return [];
   const prev = clock.minute;
-  const next = Math.min(T.dayEnd, prev + (dt * speed) / MS_PER_GAME_MINUTE);
+  const next = Math.min(T.dayEnd, prev + Math.max(0, minutes));
   clock.minute = next;
   const events = [];
   for (const s of T.slots) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRng } from '../src/core/rng.js';
-import { createTeachers, buildRoster, slotCapacity, wantsUpstairs, REST_TILES, AISLE_TILES } from '../src/core/teachers.js';
+import { createTeachers, buildRoster, rosterCapacity, wantsUpstairs, REST_TILES, AISLE_TILES } from '../src/core/teachers.js';
 import { createGame } from '../src/core/state.js';
 import { isWalkable } from '../src/core/movement.js';
 import { tileAt } from '../src/data/maps.js';
@@ -33,10 +33,10 @@ test('roster: 3-4 distinct teachers per day, work days spread evenly', () => {
 
 test('slot capacity is min(15 seats, teachers on duty x 4)', () => {
   const teachers = createTeachers();
-  assert.equal(slotCapacity(teachers, [[1, 2, 3]], 0), 12);
-  assert.equal(slotCapacity(teachers, [[1, 2, 3, 4]], 0), 15);
+  assert.equal(rosterCapacity(teachers, [1, 2, 3]), 12);
+  assert.equal(rosterCapacity(teachers, [1, 2, 3, 4]), 15);
   teachers[0].capacity = 5;
-  assert.equal(slotCapacity(teachers, [[1, 2]], 0), 9);
+  assert.equal(rosterCapacity(teachers, [1, 2]), 9);
 });
 
 test('rest tiles are inside the rest area and aisle tiles are on 2F', () => {
@@ -118,4 +118,55 @@ test('teachers on duty start in the rest area without standing next to each othe
       }
     }
   }
+});
+
+import { planStaff, slotCapacity as capOf } from '../src/core/teachers.js';
+import { rebalanceSchedule } from '../src/core/students.js';
+
+test('slotCapacity(state, day, slot) uses that day\'s roster', () => {
+  const g = createGame({ managerId: 'female', seed: 1 });
+  g.roster = [[1, 2, 3], [1, 2, 3, 4], [1], [1, 2], [1, 2, 3]];
+  assert.equal(capOf(g, 1, 1), 12);
+  assert.equal(capOf(g, 2, 3), 15);
+  assert.equal(capOf(g, 3, 2), 4);
+  assert.equal(capOf(g, 9, 1), 8); // 第 9 天是星期四
+});
+
+test('planStaff sends max(2, ceil(students/4)) teachers, bounded by who is on duty', () => {
+  const g = createGame({ managerId: 'female', seed: 1 });
+  const sess = n => Array.from({ length: n }, () => ({ slot: 1 }));
+  g.roster[0] = [1, 2, 3, 4];
+  assert.equal(planStaff(g, sess(1))[1].length, 2);
+  assert.equal(planStaff(g, sess(9))[1].length, 3);
+  assert.equal(planStaff(g, sess(13))[1].length, 4);
+  g.roster[0] = [1, 2, 3];
+  assert.equal(planStaff(g, sess(13))[1].length, 3);
+  assert.equal(planStaff(g, [])[1], undefined);
+});
+
+test('rebalanceSchedule moves sessions out of over-capacity slots', () => {
+  const g = createGame({ managerId: 'female', seed: 4 });
+  for (const t of g.teachers) t.capacity = 1;
+  g.roster = [[1, 2], [3, 4], [5, 6], [7, 1], [2, 3]]; // 每天容量 2
+  rebalanceSchedule(g);
+  // 40 堂、容量 15×2 = 30：放得下的都放好，放不下的最少
+  for (let wd = 0; wd < 5; wd++) {
+    for (const slot of [1, 2, 3]) {
+      const here = g.schedule.filter(e => e.weekday === wd && e.slot === slot);
+      assert.ok(here.length <= 2, `wd ${wd} slot ${slot}: ${here.length}`);
+      assert.equal(new Set(here.map(e => e.seat)).size, here.length);
+    }
+  }
+  assert.equal(g.schedule.length, 30);
+  for (const st of g.students) {
+    const days = g.schedule.filter(e => e.studentId === st.id).map(e => e.weekday);
+    assert.equal(new Set(days).size, days.length, 'two sessions on the same day');
+  }
+});
+
+test('rebalanceSchedule leaves a schedule that fits untouched', () => {
+  const g = createGame({ managerId: 'female', seed: 4 });
+  const before = JSON.stringify(g.schedule);
+  rebalanceSchedule(g);
+  assert.equal(JSON.stringify(g.schedule), before);
 });
