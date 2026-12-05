@@ -55,6 +55,8 @@ const titleEl = document.getElementById('title');
 const selectEl = document.getElementById('select');
 const playEl = document.getElementById('play');
 const confirmEl = document.getElementById('confirm');
+const chipsEl = document.getElementById('bar-chips');
+const barEl = document.querySelector('#play .bar');
 
 // localStorage 可能不能用（隱私模式、被停用）：讀不到就當作沒有存檔功能。
 // 只用讀取來判斷（容量滿了的時候寫入會失敗，但舊的存檔還是讀得到，不能因此藏起來）；寫入失敗由 saveGame 回報。
@@ -148,10 +150,50 @@ function updateNotice(now) {
   noticeEl.hidden = false;
 }
 
+// 側欄（本週目標、通知、事件紀錄）絕對不能蓋住地圖：
+// - 地圖右邊有空間 → 放在地圖右邊一欄
+// - 沒有空間 → 縮成上方資訊列裡的小標籤（compact）；訊息匣、事件紀錄是點開才出現的下拉，走路就收起來
+let compact = null;
+const SIDE_MIN = 176;
+function setCompact(v) {
+  if (compact === v) return;
+  compact = v;
+  if (v) chipsEl.append(goalsEl, noticeEl, logEl);
+  else stageEl.append(goalsEl, noticeEl, logEl);
+  for (const el of [goalsEl, noticeEl, logEl]) {
+    el.classList.toggle('chip', v);
+    el.classList.remove('overlay');
+    for (const k of ['left', 'top', 'bottom', 'width', 'maxWidth']) el.style[k] = '';
+  }
+  if (v) closeDropdowns();
+}
+function closeDropdowns() {
+  if (!compact) return;
+  eventLog.setCollapsed(true);
+  if (state && hud.inboxOpen) hud.toggleInbox(state, false);
+}
+
 // 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
-function layout() {
+function layout(depth = 0) {
   if (!state) return;
   const box = stageEl.getBoundingClientRect();
+  // 要不要用小標籤：用「沒有小標籤那一列」時的舞台高度來判斷，切換後才不會來回跳
+  let extra = 0;
+  if (compact) {
+    const h1 = barEl.offsetHeight;
+    chipsEl.style.display = 'none';
+    const h0 = barEl.offsetHeight;
+    chipsEl.style.display = '';
+    extra = Math.max(0, h1 - h0);
+  }
+  const probe = computeLayout({
+    boxW: box.width, boxH: box.height + extra, dpr: window.devicePixelRatio || 1, logicalW: LOGICAL_W, logicalH: LOGICAL_H,
+  });
+  const wantCompact = box.width - (probe.left + probe.cssW) - 16 < SIDE_MIN;
+  if (wantCompact !== compact) {
+    setCompact(wantCompact);
+    if (depth < 2) { layout(depth + 1); return; }
+  }
   const r = computeLayout({
     boxW: box.width, boxH: box.height, boxLeft: box.left, boxTop: box.top,
     dpr: window.devicePixelRatio || 1, logicalW: LOGICAL_W, logicalH: LOGICAL_H,
@@ -167,32 +209,25 @@ function layout() {
   screenEl.style.height = `${r.cssH}px`;
   screenEl.style.left = `${r.left}px`;
   screenEl.style.top = `${r.top}px`;
-  // 事件紀錄：地圖右邊有空間就放在旁邊，不然疊在地圖右上角
+  if (compact) return;
+  // 地圖右邊一欄：目標 → 通知（暫時蓋住事件紀錄）→ 事件紀錄
   const space = box.width - (r.left + r.cssW) - 16;
-  const outside = space >= 176;
-  const logW = outside ? Math.min(240, space) : 220;
-  // 本週目標：右邊有空間就放在事件紀錄上面；不然疊在地圖右上角
-  const goalsW = outside ? logW : 196;
-  goalsEl.style.width = `${goalsW}px`;
-  goalsEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - goalsW - 6}px`;
-  goalsEl.style.top = `${r.top + (outside ? 0 : 6)}px`;
-  goalsEl.classList.toggle('overlay', !outside);
-  logEl.style.width = `${logW}px`;
-  logEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - logW - 6}px`;
-  // 疊在地圖上時：放在右下角（往上展開），而且一進入這個模式就先收合，免得蓋住面談桌等地方
-  logEl.style.top = outside ? `${r.top + goalsEl.offsetHeight + 8}px` : 'auto';
-  // 區管訊息通知：右邊有空間就放在目標欄下面（蓋住事件紀錄一下子），不然疊在地圖左上角
-  noticeEl.classList.toggle('overlay', !outside);
-  noticeEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + 6}px`;
-  noticeEl.style.top = `${outside ? r.top + goalsEl.offsetHeight + 8 : r.top + 6}px`;
-  noticeEl.style.maxWidth = outside ? `${logW}px` : '';
-  logEl.style.bottom = outside ? 'auto' : `${box.height - (r.top + r.cssH) + 6}px`;
-  if (!outside && !logEl.classList.contains('overlay')) eventLog.setCollapsed(true);
-  logEl.classList.toggle('overlay', !outside);
+  const colW = Math.min(240, space);
+  const colLeft = `${r.left + r.cssW + 10}px`;
+  goalsEl.style.width = `${colW}px`;
+  goalsEl.style.left = colLeft;
+  goalsEl.style.top = `${r.top}px`;
+  const below = `${r.top + goalsEl.offsetHeight + 8}px`;
+  noticeEl.style.left = colLeft;
+  noticeEl.style.top = below;
+  noticeEl.style.maxWidth = `${colW}px`;
+  logEl.style.width = `${colW}px`;
+  logEl.style.left = colLeft;
+  logEl.style.top = below;
 }
-new ResizeObserver(layout).observe(stageEl);
-new ResizeObserver(layout).observe(goalsEl); // 目標欄高度變了（訊息匣打開）→ 事件紀錄跟著往下
-window.addEventListener('resize', layout);
+new ResizeObserver(() => layout()).observe(stageEl);
+new ResizeObserver(() => layout()).observe(goalsEl); // 目標欄高度變了（訊息匣打開）→ 事件紀錄跟著往下
+window.addEventListener('resize', () => layout());
 // 縮放瀏覽器或把視窗拖到另一個螢幕時 devicePixelRatio 會變
 function watchDpr() {
   const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
@@ -606,6 +641,7 @@ function updatePlayer(now) {
     floaters.clear();
   }
   if (sameFloorMove || floorChanged) {
+    closeDropdowns(); // 小標籤模式：訊息匣、事件紀錄的下拉在走路時收起來
     const dur = 1000 / (CONFIG.walkTilesPerSecond * manager.traits.speedMult);
     // 換層時不做補間，只等同樣的時間，避免按住方向鍵時連續換層
     ui.anim = {
