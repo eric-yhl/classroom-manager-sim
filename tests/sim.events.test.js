@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, stepGame, advanceDay, serialize, deserialize } from '../src/core/state.js';
-import { availableChoices, choose, isBusy, nowAbs, DEFS } from '../src/core/eventEngine.js';
+import { availableChoices, choose, isBusy, nowAbs, DEFS, startTask, bookableStudents, cancelEvent } from '../src/core/eventEngine.js';
 import { enrolledCount } from '../src/core/students.js';
+import { computeScore, gradeOf, goalProgress } from '../src/core/goals.js';
 
 function bot(state) {
   for (const inst of [...state.events.active].sort((a, b) => a.deadlineAbs - b.deadlineAbs)) {
@@ -12,6 +13,19 @@ function bot(state) {
     const c = availableChoices(state, inst)[0];
     if (c) choose(state, inst.id, c.index);
   }
+}
+
+// 主動的機器人：本週面談還不夠時，每天 14:05 打電話約一位家長今天面談（玩家會這樣做）
+function booker(state, minute) {
+  if (minute !== 845 || isBusy(state)) return;
+  const need = (state.week.goals?.interviews ?? 0) - state.week.interviewsDone - state.appointments.length;
+  if (need <= 0) return;
+  const st = bookableStudents(state)[0];
+  if (!st) return;
+  const inst = startTask(state, 'meetingBook', { studentId: st.id });
+  const c = availableChoices(state, inst)[0];
+  if (c) choose(state, inst.id, c.index);
+  else cancelEvent(state, inst.id);
 }
 
 function checkInvariants(g, where) {
@@ -46,7 +60,7 @@ function checkInvariants(g, where) {
   }
 }
 
-function play(frameMs, { withBot = true, seed = 2026 } = {}) {
+function play(frameMs, { withBot = true, seed = 2026, book = false } = {}) {
   const g = createGame({ managerId: 'female', seed });
   const days = [];
   let interviews = 0;
@@ -54,10 +68,11 @@ function play(frameMs, { withBot = true, seed = 2026 } = {}) {
   while (!g.finished) {
     const where = () => `day ${g.clock.day} ${g.clock.minute}`;
     let guard = 0;
-    while (!g.clock.ended) {
+    while (!g.clock.ended && !g.finished) {
       const out = stepGame(g, frameMs, {
         speed: 30,
-        onCheckpoint: s => {
+        onCheckpoint: (s, minute) => {
+          if (book) booker(s, minute);
           if (withBot) bot(s);
           checkInvariants(s, where());
         },
@@ -65,6 +80,7 @@ function play(frameMs, { withBot = true, seed = 2026 } = {}) {
       spawned += out.filter(e => e.type === 'eventSpawned' && e.kind === 'event').length;
       if (++guard > 1e5) throw new Error('day never ended');
     }
+    if (g.finished) break; // 在籍 < 10：當天就結束
     assert.equal(g.npcs.length, 0, 'everybody left at 22:00');
     assert.ok(g.events.active.every(i => i.deadlineAbs > nowAbs(g)), 'only cross-day tasks survive the night');
     const wd = (g.clock.day - 1) % 5;
@@ -75,13 +91,15 @@ function play(frameMs, { withBot = true, seed = 2026 } = {}) {
       enrolled: enrolledCount(g),
       hist: g.events.history.map(h => `${h.minute}:${h.title}:${h.outcome}`),
       wk: g.week,
+      goals: goalProgress(g),
+      hist2: g.goalHistory,
     }));
     // 存檔／讀檔不會壞
     const restored = deserialize(serialize(g));
     assert.equal(serialize(restored), serialize(g));
     advanceDay(g);
   }
-  return { g, days, interviews, spawned };
+  return { g, days, interviews, spawned, ending: JSON.stringify(g.ending) };
 }
 
 test('20-day bot simulation keeps every invariant and is frame-rate independent', () => {
@@ -101,4 +119,44 @@ test('20 days with no player: every event times out cleanly', () => {
   assert.ok(spawned >= 40);
   assert.equal(g.week.interviewsDone, 0);
   assert.ok(g.students.every(s => Number.isFinite(s.satisfaction)));
+});
+
+test('bot run: 4 weekly evaluations, a graded ending with a consistent score, identical at 60 and 30 fps', t => {
+  const a = play(1000 / 60, { seed: 7 });
+  const g = a.g;
+  assert.equal(g.finished, true);
+  assert.equal(g.ending.kind, 'graded');
+  assert.equal(g.goalHistory.length, 4);
+  assert.deepEqual(g.goalHistory.map(h => h.week), [1, 2, 3, 4]);
+  // 機器人每次都會倒垃圾（瞬間走過去）
+  for (const h of g.goalHistory) assert.equal(h.goals.find(x => x.id === 'trash').met, true, `week ${h.week} trash`);
+  const s = computeScore(g);
+  assert.deepEqual(g.ending.score, s);
+  assert.equal(s.weekly, g.goalHistory.reduce((x, h) => x + h.points, 0));
+  assert.equal(s.total, s.weekly + s.enrol + s.satisfaction + s.missions + s.comment);
+  assert.equal(g.ending.grade, gradeOf(s.total));
+  t.diagnostic(`seed 7 bot: ${JSON.stringify(s)} grade ${g.ending.grade}, weeks ${g.goalHistory.map(h => h.count).join('/')}`);
+  const b = play(1000 / 30, { seed: 7 });
+  assert.equal(b.ending, a.ending);
+  assert.deepEqual(b.days, a.days);
+});
+
+test('no player at all: the game ends early (game over, grade D) and identically at 60 and 30 fps', () => {
+  const a = play(1000 / 60, { withBot: false, seed: 13 });
+  assert.equal(a.g.ending.kind, 'gameover');
+  assert.equal(a.g.ending.grade, 'D');
+  assert.ok(['streak', 'enrolled'].includes(a.g.ending.reason));
+  assert.ok(a.g.clock.day < 20);
+  const b = play(1000 / 30, { withBot: false, seed: 13 });
+  assert.equal(b.ending, a.ending);
+});
+
+test('balance probe: bot scores over several seeds', t => {
+  const rows = [];
+  for (const [seed, book] of [1, 2, 3, 4, 5].flatMap(x => [[x, false], [x, true]])) {
+    const { g } = play(250, { seed, book });
+    rows.push(`${book ? 'booking' : 'reactive'} seed ${seed}: ${g.ending.kind} ${g.ending.grade} total ${g.ending.score.total} (weekly ${g.ending.score.weekly}, enrol ${g.ending.score.enrol}, sat ${g.ending.score.satisfaction}) weeks ${g.goalHistory.map(h => h.count).join('/')} enrolled ${g.ending.enrolled}`);
+    assert.ok(g.finished);
+  }
+  for (const r of rows) t.diagnostic(r);
 });
