@@ -406,3 +406,21 @@ test('closed day: the inbox still gets that day\'s messages (shown on the summar
   const strip = g => { const s = JSON.parse(serialize(g)); delete s.rng.ambient; return JSON.stringify(s); }; // ambient：只影響外觀
   assert.equal(strip(a), strip(b));
 });
+
+test('while the trash run is open no third event starts (maxActiveDuringTrash)', () => {
+  const g = quiet(55);
+  toDay(g, 2);
+  to(g, hm(19, 1));
+  assert.ok(g.events.active.some(i => i.defId === 'trashRun'));
+  spawnEvent(g, 'S1');
+  spawnEvent(g, 'A3');
+  g.events.noTriggers = false;
+  const before = g.events.active.filter(i => i.kind === 'event').length;
+  assert.equal(before, 2);
+  for (let m = hm(19, 5); m < hm(19, 30); m += 5) {
+    g.events.lastSpawnAbs = -1e9;
+    to(g, m + 1);
+    for (const i of g.events.active) if (i.kind === 'event') i.deadlineAbs = Math.max(i.deadlineAbs, absMinute(g.clock.day, hm(21)));
+    assert.ok(g.events.active.filter(i => i.kind === 'event').length <= CONFIG.events.maxActiveDuringTrash, `at ${m}`);
+  }
+});

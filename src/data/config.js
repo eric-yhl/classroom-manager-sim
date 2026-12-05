@@ -27,8 +27,9 @@ export const CONFIG = {
     satisfactionMin: 70,
     satisfactionMax: 90,
     weeklySessions: 2,
-    sessionGain: 2, // 一堂課沒發生任何問題：+2%
-    dailyDrift: 0, // 每天 22:00 全體在籍學生滿意度的自然變化（新鮮感消退；停課日不算）
+    sessionGain: 1, // 一堂課沒發生任何問題：+1%（Phase F2 平衡：原本 +2%）
+    dailyDrift: -1, // 每天 22:00 全體在籍學生滿意度的自然變化（新鮮感消退；停課日不算）
+    driftFloor: 60, //   滿意度低於 60% 的學生不受 dailyDrift 影響
     meetingBelow: 60, // 低於 60% → 「聯絡家長面談」任務
     withdrawBelow: 40, // 低於 40% → 休會
     arriveEarlyMin: 5, // 提早 5–15 分鐘出發
@@ -55,7 +56,9 @@ export const CONFIG = {
   events: {
     checkEveryMinutes: 5, // 每 5 遊戲分鐘檢查一次觸發／逾時（期限也都對齊這個間隔）
     maxActive: 3, // 同時最多幾個「事件」（系統任務另計）
-    positiveScale: 1, // 事件讓學生滿意度上升的幅度 × 這個倍數（平衡用，扣分不受影響）
+    maxActiveDuringTrash: 2, // 倒垃圾進行中（週二、週四 19:00–19:30）同時最多幾個事件
+    positiveScale: 0.5, // 事件讓學生滿意度上升的幅度 × 這個倍數（平衡用，扣分不受影響）
+    perDayScale: 1.25, // 所有事件的 trigger.perDay × 這個倍數（平衡用）
     minGapMinutes: 15, // 兩次觸發至少間隔
     studentEndBuffer: 15, // 要學生坐在座位上的事件：離下課不到 15 分鐘就不觸發（各事件可用 trigger.endBuffer 改）
     nearbyRadius: 2, // nearbySatisfaction：座位 2 格內（切比雪夫距離）
@@ -72,7 +75,7 @@ export const CONFIG = {
     bookLeadMinutes: 30, // 約今天：至少 30 分鐘後
     tomorrowMinute: hm(14, 30),
     callTimeoutToDayEnd: true, // 打電話任務的期限：當天 22:00
-    callTimeoutPenalty: -3,
+    callTimeoutPenalty: -1, // 今天沒打電話約面談（tasks.js meetingCall 的 onTimeout）
     maxArrivalDelay: 60, // 面談桌一直有人：家長最多等 60 分鐘，之後改天再約（任務回到待聯絡）
     interviewTimeout: 40, // 家長出發後 40 分鐘內要到面談桌
     missPenalty: -5,

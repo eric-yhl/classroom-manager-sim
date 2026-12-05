@@ -9,7 +9,7 @@ import {
 import { activeSession, enrolledCount, studentById } from '../src/core/students.js';
 import { trashRecord } from '../src/core/goals.js';
 import { createRng, rand } from '../src/core/rng.js';
-import { runUntil } from './helpers.js';
+import { runUntil, gain } from './helpers.js';
 import { CONFIG } from '../src/data/config.js';
 
 const hm = (h, m = 0) => h * 60 + m;
@@ -51,7 +51,7 @@ test('P6: the parent grabs you – locked for 30 game minutes, big satisfaction 
   const m0 = g.clock.minute;
   const r = choose(g, inst.id, 0);
   assert.ok(r.ok);
-  assert.equal(st.satisfaction, Math.min(100, before + 20), 'not in class → applied directly');
+  assert.equal(st.satisfaction, Math.min(100, before + gain(20)), 'not in class → applied directly');
   assert.ok(isBusy(g));
   assert.equal(g.player.busyUntil, m0 + CONFIG.specials.chatLockMinutes);
   assert.equal(g.player.busyLabel, '被家長抓住聊天');
@@ -208,7 +208,10 @@ test('A7 call task left undone: every parent not reached costs that student 3% a
   for (const [id, s] of before) {
     const st = studentById(g, id);
     // 今天沒課的學生直接扣；今天有課的，下課時已經結算過（+2 或其他）→ 比 22:00 前少 3
-    if (!g.today.sessions.some(x => x.studentId === id)) assert.equal(st.satisfaction, Math.max(0, s + CONFIG.specials.typhoonMissPenalty));
+    // 22:00 之後還有「新鮮感消退」（dailyDrift，低於 driftFloor 的不扣）
+    const missed = Math.max(0, s + CONFIG.specials.typhoonMissPenalty);
+    const drift = missed >= CONFIG.students.driftFloor ? CONFIG.students.dailyDrift : 0;
+    if (!g.today.sessions.some(x => x.studentId === id)) assert.equal(st.satisfaction, Math.max(0, missed + drift));
   }
   assert.ok(g.tally.timeouts.some(t => t.defId === 'typhoonCalls'));
 });

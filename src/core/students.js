@@ -320,7 +320,8 @@ export function closeDay(state) {
   const drift = C.dailyDrift ?? 0;
   if (drift && !state.today.closed) {
     for (const st of state.students) {
-      if (st.status !== 'enrolled') continue;
+      // 已經不太開心的學生（低於 driftFloor）不會再「新鮮感消退」
+      if (st.status !== 'enrolled' || st.satisfaction < (C.driftFloor ?? 0)) continue;
       st.satisfaction = clamp(st.satisfaction + drift);
       checkThresholds(state, st);
     }

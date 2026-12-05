@@ -1234,7 +1234,7 @@ function windowOf(def) {
 export function chancePerCheck(def, state = null) {
   const checks = windowOf(def).reduce((a, [s, e]) => a + (e - s) / E.checkEveryMinutes, 0);
   if (!checks) return 0;
-  let perDay = def.trigger.perDay;
+  let perDay = def.trigger.perDay * (E.perDayScale ?? 1); // 全體事件頻率（平衡用）
   if (def.trigger.bonus === 'teacherLeave' && state) {
     perDay += presentTeachers(state).reduce((a, id) => a + (teacherById(state, id)?.leaveBonus ?? 0), 0);
   }
@@ -1273,7 +1273,9 @@ const EVENT_DEFS = [...DEFS.values()].filter(d => d.kind === 'event' && d.trigge
 
 function checkTriggers(state, minute, out) {
   if (state.events.noTriggers) return; // 測試用：只測其他系統時關掉隨機事件
-  if (activeEvents(state).length >= E.maxActive) return;
+  // 倒垃圾進行中（19:00–19:30）：同時最多 E.maxActiveDuringTrash 件，不然一定來不及
+  const cap = state.events.active.some(i => i.defId === 'trashRun') ? Math.min(E.maxActive, E.maxActiveDuringTrash ?? E.maxActive) : E.maxActive;
+  if (activeEvents(state).length >= cap) return;
   if (nowAbs(state) - state.events.lastSpawnAbs < E.minGapMinutes) return;
   const rng = createRng(deriveSeed(state.seed, 'ev', state.clock.day, minute));
   // 依檢查點亂數洗牌的順序檢查：事件很多時，排在前面的不會一直佔便宜

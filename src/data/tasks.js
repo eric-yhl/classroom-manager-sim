@@ -1,5 +1,7 @@
 // 系統任務（設計文件 §7「系統任務」）：格式跟事件一樣，但由系統產生（students 的面談任務、A1 訪查、玩家自己約的面談），
 // 不會自己隨機觸發，也不算在同時事件的上限裡。
+import { CONFIG } from './config.js';
+
 export const TASKS = [
   {
     id: 'meetingCall',
@@ -14,7 +16,7 @@ export const TASKS = [
       { text: '約{tomorrowWord} {bookTomorrow}', when: 'bookTomorrow', costMinutes: 3, effects: { book: 'tomorrow' }, result: '「{tomorrowWord}{bookTomorrow}可以，謝謝你打來。」' },
       { text: '晚點再打', costMinutes: 0, dismiss: true }, // 關掉對話框，任務還在
     ],
-    onTimeout: { effects: { targetSatisfaction: -3 }, text: '今天沒打給{student}的家長，明天記得要打。' },
+    onTimeout: { effects: { targetSatisfaction: CONFIG.meetings.callTimeoutPenalty }, text: '今天沒打給{student}的家長，明天記得要打。' },
   },
   {
     id: 'meetingBook',

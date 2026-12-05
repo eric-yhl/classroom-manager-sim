@@ -8,7 +8,8 @@ import {
 import { activeSession, studentById, enrolledCount } from '../src/core/students.js';
 import { slotCapacity, teacherById } from '../src/core/teachers.js';
 import { createRng, rand } from '../src/core/rng.js';
-import { runUntil } from './helpers.js';
+import { runUntil, gain } from './helpers.js';
+import { MANAGERS } from '../src/data/characters.js';
 import { CONFIG } from '../src/data/config.js';
 
 const hm = (h, m = 0) => h * 60 + m;
@@ -95,7 +96,7 @@ test('P4: after class the student waits at the entrance until picked up', () => 
   assert.ok(g.events.active.includes(inst));
   const sat = studentById(g, s.studentId).satisfaction;
   choose(g, inst.id, 0);
-  assert.equal(studentById(g, s.studentId).satisfaction, Math.min(100, sat + 6), '+5 × 1.2 (female manager soothe bonus), applied directly after class');
+  assert.equal(studentById(g, s.studentId).satisfaction, Math.min(100, sat + gain(5, MANAGERS.female.traits.sootheMult)), '+5 × female soothe bonus, applied directly after class');
   assert.equal(s.status, 'leaving');
   runUntil(g, hm(19));
   assert.ok(!g.npcs.some(n => n.id === inst.bind.npcId), 'went home');
@@ -240,7 +241,7 @@ test('P5: keeping the family adds a weekly session; losing them (or ignoring) wi
   const st = studentById(g, inst.bind.studentId);
   const ws = st.weeklySessions;
   runUntil(g, hm(15, 15));
-  choose(g, inst.id, 0, { rng: rigged(true, 0.65) });
+  choose(g, inst.id, 0, { rng: rigged(true, 0.5) });
   assert.equal(st.weeklySessions, ws + 1);
   assert.equal(st.status, 'enrolled');
   const h = quiet(61);

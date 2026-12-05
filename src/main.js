@@ -22,7 +22,7 @@ import { drawTitleScene } from './render/scenes.js';
 import {
   eventAt, eventsAt, interactionAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
   bookableStudents, startTask, spawnEvent, DEFS, carriedBags, tileTargets,
-  isDark, roachesActive, carriedItems, waitingText, closeTomorrow, stepLocation,
+  isDark, roachesActive, carriedItems, waitingText, closeTomorrow, stepLocation, waitingForVisitor,
 } from './core/eventEngine.js';
 import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './core/save.js';
 import { finishGame } from './core/goals.js';
@@ -915,6 +915,7 @@ function frame(now) {
 document.addEventListener('visibilitychange', () => { ui.lastNow = null; });
 
 // 除錯：?debug=1 時可以從主控台讀遊戲狀態（window.__game.state）
+const waitingForVisitorDbg = inst => waitingForVisitor(state, inst);
 if (DEBUG) {
   window.__game = {
     get state() { return state; },
@@ -939,6 +940,43 @@ if (DEBUG) {
     closeTomorrow: () => { const out = []; closeTomorrow(state, out); handleEvents(out); return state.closedDays; },
     setFlag: (k, v = true) => { state.flags[k] = v; },
     setRain: (v = true) => { state.today.rainy = v; },
+    // Phase F2：走到某個實例目前這一步的地點（座位、物件、人物、樓層）要按的方向鍵；全館事件回傳 []
+    keysFor: instId => {
+      const inst = state.events.active.find(i => i.id === instId);
+      if (!inst) return null;
+      const loc = stepLocation(state, inst);
+      if (loc.kind === 'global') return [];
+      const DIR = { '0,-1': 'ArrowUp', '0,1': 'ArrowDown', '-1,0': 'ArrowLeft', '1,0': 'ArrowRight' };
+      const toKeys = (path, face) => {
+        const keys = [];
+        let cur = { ...state.player };
+        for (const n of path) {
+          if (n.floor !== cur.floor) { cur = n; continue; }
+          const k = DIR[`${n.x - cur.x},${n.y - cur.y}`];
+          if (k) keys.push(k);
+          cur = n;
+        }
+        if (face) keys.push(face);
+        return keys;
+      };
+      if (loc.kind === 'floor') {
+        if (state.player.floor === loc.floor) return [];
+        const path = findPath(state.player, { floor: loc.floor, x: loc.x, y: loc.y });
+        return path ? toKeys(path, null) : null;
+      }
+      const npcTarget = loc.kind === 'npc' ? (waitingForVisitorDbg(inst) && loc.npc.target ? loc.npc.target : { floor: loc.floor, x: Math.round(loc.npc.x), y: Math.round(loc.npc.y) }) : null;
+      const targets = npcTarget ? [npcTarget] : loc.tiles;
+      let best = null;
+      for (const t of targets) {
+        for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+          const goal = { floor: t.floor, x: t.x + dx, y: t.y + dy };
+          const here = state.player.floor === goal.floor && state.player.x === goal.x && state.player.y === goal.y;
+          const path = here ? [] : findPath(state.player, goal);
+          if (path && (!best || path.length < best.path.length)) best = { path, face: DIR[`${-dx},${-dy}`] };
+        }
+      }
+      return best ? toKeys(best.path, best.face) : null;
+    },
     // 走到某個物件旁邊（面對它）要按的方向鍵
     pathTo: target => {
       const DIR = { '0,-1': 'ArrowUp', '0,1': 'ArrowDown', '-1,0': 'ArrowLeft', '1,0': 'ArrowRight' };

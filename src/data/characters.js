@@ -4,9 +4,9 @@ export const MANAGERS = {
     id: 'female',
     name: '女教室長',
     type: '溫柔型',
-    perks: ['安撫學生 愛心回復 +20%', '家長面談 成功率 +15%'],
+    perks: ['安撫學生 愛心回復 +15%', '家長面談 成功率 +10%'],
     flaw: '設備／行政事件 處理時間 +20%',
-    traits: { speedMult: 1, sootheMult: 1.2, interviewBonus: 0.15, facilityTimeMult: 1.2 },
+    traits: { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.1, facilityTimeMult: 1.2 }, // Phase F2 平衡（原本 1.2／0.15）
     sprite: [
       '......oo........',
       '.....ohho.......',
@@ -43,8 +43,8 @@ export const MANAGERS = {
     name: '男教室長',
     type: '效率型',
     perks: ['走路速度 +15%', '設備／行政事件 處理時間 -20%'],
-    flaw: '安撫學生 愛心回復 -15%',
-    traits: { speedMult: 1.15, sootheMult: 0.85, interviewBonus: 0, facilityTimeMult: 0.8 },
+    flaw: '安撫學生 愛心回復 -10%',
+    traits: { speedMult: 1.15, sootheMult: 0.9, interviewBonus: 0, facilityTimeMult: 0.8 }, // Phase F2 平衡（原本 0.85）
     sprite: [
       '....o..oo.o.....',
       '...ohoohhoho....',

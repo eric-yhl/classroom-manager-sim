@@ -28,11 +28,20 @@ for (const [id, m] of Object.entries(MANAGERS)) {
   });
 }
 
-test('traits match the spec', () => {
+test('traits (Phase F2 balance: soothe +15%／−10%, interview +10%) and the select-screen text agree', () => {
   assert.deepEqual(MANAGERS.female.traits,
-    { speedMult: 1, sootheMult: 1.2, interviewBonus: 0.15, facilityTimeMult: 1.2 });
+    { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.1, facilityTimeMult: 1.2 });
   assert.deepEqual(MANAGERS.male.traits,
-    { speedMult: 1.15, sootheMult: 0.85, interviewBonus: 0, facilityTimeMult: 0.8 });
+    { speedMult: 1.15, sootheMult: 0.9, interviewBonus: 0, facilityTimeMult: 0.8 });
+  const pct = x => `${Math.round(x * 100)}%`;
+  const f = MANAGERS.female;
+  const m = MANAGERS.male;
+  assert.ok(f.perks.some(t => t.includes(`+${pct(f.traits.sootheMult - 1)}`)));
+  assert.ok(f.perks.some(t => t.includes(`+${pct(f.traits.interviewBonus)}`)));
+  assert.ok(f.flaw.includes(`+${pct(f.traits.facilityTimeMult - 1)}`));
+  assert.ok(m.perks.some(t => t.includes(`+${pct(m.traits.speedMult - 1)}`)));
+  assert.ok(m.perks.some(t => t.includes(`-${pct(1 - m.traits.facilityTimeMult)}`)));
+  assert.ok(m.flaw.includes(`-${pct(1 - m.traits.sootheMult)}`));
 });
 
 test('config walk speed', () => {

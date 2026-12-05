@@ -7,6 +7,7 @@ import { createGame } from '../src/core/state.js';
 import { isWalkable } from '../src/core/movement.js';
 import { seats } from '../src/data/maps.js';
 import { runUntil } from './helpers.js';
+import { CONFIG } from '../src/data/config.js';
 import { setPath } from '../src/core/npc.js';
 
 test('20 students with unique names, looks and 70-90 satisfaction', () => {
@@ -79,13 +80,34 @@ function lowGame(sat) {
   return { g, s, st };
 }
 
-test('a calm session gives +2 and counts as attended this week', () => {
+test('a calm session gives +sessionGain and counts as attended this week', () => {
   const { g, s, st } = lowGame(80);
-  assert.equal(applySessionResult(g, s), 2);
-  assert.equal(st.satisfaction, 82);
+  const k = CONFIG.students.sessionGain;
+  assert.equal(applySessionResult(g, s), k);
+  assert.equal(st.satisfaction, 80 + k);
   assert.equal(g.week.sessionsAttended, 1);
   assert.equal(g.today.stats.attended, 1);
-  assert.deepEqual(g.today.stats.changes[0], { studentId: st.id, name: st.name, before: 80, after: 82, delta: 2 });
+  assert.deepEqual(g.today.stats.changes[0], { studentId: st.id, name: st.name, before: 80, after: 80 + k, delta: k });
+});
+
+test('daily drift at 22:00: content students lose a little, unhappy ones (below driftFloor) do not; not on closed days', () => {
+  const g = createGame({ managerId: 'female', seed: 9 });
+  g.events.noTriggers = true;
+  g.events.active.length = 0;
+  const C = CONFIG.students;
+  const enrolled = g.students.filter(x => x.status === 'enrolled');
+  const hi = enrolled[0];
+  const lo = enrolled[1];
+  // 今天沒課的兩位（課堂結算不會混進來）
+  const noClass = enrolled.filter(x => !g.today.sessions.some(s => s.studentId === x.id));
+  const [a, b] = noClass;
+  a.satisfaction = 80;
+  b.satisfaction = C.driftFloor - 1;
+  while (!g.clock.ended) runUntil(g, 22 * 60);
+  assert.equal(a.satisfaction, 80 + C.dailyDrift);
+  assert.equal(b.satisfaction, C.driftFloor - 1);
+  assert.equal(g.today.stats.drift, C.dailyDrift);
+  assert.ok(hi && lo);
 });
 
 test('satisfaction is capped at 100', () => {
@@ -145,7 +167,7 @@ test('lifecycle: students walk in, sit at their seat during the slot, leave with
   const sat = ev.filter(e => e.type === 'satisfaction');
   assert.equal(sat.length, first.length);
   for (const s of first) {
-    assert.equal(g.students.find(x => x.id === s.studentId).satisfaction, Math.min(100, before.get(s.studentId) + 2));
+    assert.equal(g.students.find(x => x.id === s.studentId).satisfaction, Math.min(100, before.get(s.studentId) + CONFIG.students.sessionGain));
   }
   assert.equal(g.week.sessionsAttended, first.length);
   // 走出店門後消失

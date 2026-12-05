@@ -10,7 +10,9 @@ const { activeSession, seatSpot, enrolledCount, npcId } = SM;
 import { slotCapacity } from '../src/core/teachers.js';
 import { isWalkable } from '../src/core/movement.js';
 import { createRng } from '../src/core/rng.js';
-import { runUntil } from './helpers.js';
+import { runUntil, gain } from './helpers.js';
+import { MANAGERS } from '../src/data/characters.js';
+import { CONFIG } from '../src/data/config.js';
 
 const hm = (h, m = 0) => h * 60 + m;
 const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
@@ -68,8 +70,9 @@ test('every definition normalizes to steps whose choices exist', () => {
 
 test('perDay converts to a per-check chance over the trigger window', () => {
   // S1：三個時段共 270 分鐘 = 54 個檢查點
-  assert.ok(Math.abs(chancePerCheck(DEFS.get('S1')) - DEFS.get('S1').trigger.perDay / 54) < 1e-12);
-  assert.ok(Math.abs(chancePerCheck(DEFS.get('A3')) - DEFS.get('A3').trigger.perDay / 84) < 1e-12);
+  const k = CONFIG.events.perDayScale; // 全體事件頻率的平衡倍數
+  assert.ok(Math.abs(chancePerCheck(DEFS.get('S1')) - (DEFS.get('S1').trigger.perDay * k) / 54) < 1e-12);
+  assert.ok(Math.abs(chancePerCheck(DEFS.get('A3')) - (DEFS.get('A3').trigger.perDay * k) / 84) < 1e-12);
 });
 
 test('trigger determinism: same seed at different frame rates gives the same events', () => {
@@ -169,7 +172,7 @@ test('timeout applies onTimeout effects to the session delta and removes the ins
 test('roll chance: interview tag adds the female bonus, capped at 0.95', () => {
   const f = createGame({ managerId: 'female', seed: 1 });
   const m = createGame({ managerId: 'male', seed: 1 });
-  assert.equal(rollChance(f, { base: 0.6, tag: 'interview' }), 0.75);
+  assert.equal(rollChance(f, { base: 0.6, tag: 'interview' }), 0.6 + MANAGERS.female.traits.interviewBonus);
   assert.equal(rollChance(m, { base: 0.6, tag: 'interview' }), 0.6);
   assert.equal(rollChance(f, { base: 0.9, tag: 'interview' }), 0.95);
   assert.equal(rollChance(f, { base: 0.6 }), 0.6);
@@ -207,7 +210,7 @@ test('costMinutes locks the player; facility tag scales by facilityTimeMult', ()
 });
 
 test('soothe tag multiplies satisfaction gains by sootheMult', () => {
-  for (const [mgr, want] of [['female', 18], ['male', 13]]) {
+  for (const [mgr, want] of [['female', gain(15, MANAGERS.female.traits.sootheMult)], ['male', gain(15, MANAGERS.male.traits.sootheMult)]]) {
     const g = inClass(3, mgr);
     const inst = spawnEvent(g, 'S1');
     const s = activeSession(g, inst.bind.studentId);
@@ -237,7 +240,7 @@ test('steps: S4 ask → bookshelf → back to the seat, eventAt follows the curr
   const before = s.delta;
   choose(g, inst.id, 0);
   assert.ok(!g.events.active.includes(inst));
-  assert.equal(s.delta, before + 5);
+  assert.equal(s.delta, before + gain(5));
   assert.equal(g.events.history[0].outcome, 'done');
 });
 
