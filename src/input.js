@@ -1,0 +1,43 @@
+const KEYMAP = {
+  ArrowUp: 'up', KeyW: 'up',
+  ArrowDown: 'down', KeyS: 'down',
+  ArrowLeft: 'left', KeyA: 'left',
+  ArrowRight: 'right', KeyD: 'right',
+};
+
+export function keyToDir(code) {
+  return KEYMAP[code] ?? null;
+}
+
+export function isInteractKey(code) {
+  return code === 'Space' || code === 'KeyE' || code === 'Enter';
+}
+
+// target 預設是 window；測試時傳入 EventTarget
+export function createInput(target = globalThis.window) {
+  const held = [];
+  const listeners = new Set();
+
+  target.addEventListener('keydown', e => {
+    const dir = keyToDir(e.code);
+    if (dir) {
+      e.preventDefault?.();
+      if (!held.includes(dir)) held.push(dir);
+    } else if (isInteractKey(e.code) && !e.repeat) {
+      e.preventDefault?.();
+      for (const fn of listeners) fn();
+    }
+  });
+  target.addEventListener('keyup', e => {
+    const dir = keyToDir(e.code);
+    if (!dir) return;
+    const i = held.indexOf(dir);
+    if (i >= 0) held.splice(i, 1);
+  });
+  target.addEventListener('blur', () => { held.length = 0; });
+
+  return {
+    currentDir: () => held[held.length - 1] ?? null,
+    onInteract: fn => listeners.add(fn),
+  };
+}
