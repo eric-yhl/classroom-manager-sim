@@ -294,3 +294,4 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 .dialog.mission .dlg-choice.sel { background: #5a4210; }
 .dialog.rant { background: #eef0f6; box-shadow: 0 0 0 3px #eef0f6, 0 0 0 6px #26324e, 0 10px 24px rgba(0,0,0,.45); border-color: #26324e; color: #26324e; }
 .dialog.rant .dlg-choice.sel { background: #26324e; }
+.score-table td:first-child, .score-table td:last-child { white-space: nowrap; }

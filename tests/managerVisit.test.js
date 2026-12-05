@@ -310,3 +310,19 @@ test('managerTick does nothing on ordinary days', () => {
   assert.deepEqual(managerTick(g, hm(15)), []);
   assert.equal(JSON.stringify(g.manager), before);
 });
+
+test('a timeout handled in the same checkpoint he walks in (15:00) is before his visit: no −2, M11 still open', () => {
+  const g = visitToday(19);
+  toMinute(g, hm(14, 45), QUIET);
+  createInstance(g, 'prepPoster', {}, { deadlineAbs: absMinute(1, hm(15)) });
+  toMinute(g, hm(15), QUIET);
+  assert.ok(g.tally.timeouts.some(t => t.abs === absMinute(1, hm(15))));
+  assert.equal(g.manager.status, 'visiting');
+  assert.equal(g.manager.mood, 0);
+  assert.equal(g.missions.history.find(h => h.id === 'M11').status, 'active');
+  // 進門之後的逾時就算
+  createInstance(g, 'prepToilet', {}, { deadlineAbs: absMinute(1, hm(15, 10)) });
+  toMinute(g, hm(15, 10), QUIET);
+  assert.equal(g.manager.mood, -2);
+  assert.equal(g.missions.history.find(h => h.id === 'M11').status, 'failed');
+});
