@@ -32,7 +32,7 @@ function inv(g, where) {
   if (g.bonus.comment < -3 || g.bonus.comment > 3) report('comment-range', where);
   const hist = g.missions.history;
   const regular = hist.filter(h => h.id !== 'M11');
-  const days = regular.map(h => h.day);
+  const days = regular.filter(h => h.replaces == null).map(h => h.day); // 停課補發的任務用同一個發放日的名額
   const expect = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19].filter(d => d <= g.clock.day);
   if (JSON.stringify(days) !== JSON.stringify(expect)) report('issue-days', `${where} ${days}`);
   if (MI.activeMissions(g).filter(h => h.id !== 'M11').length > 1) report('two-active', where);

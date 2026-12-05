@@ -51,6 +51,12 @@ test('every event/task has the required fields and valid references', () => {
     effectsOk(def.onTimeout.effects, `${w}.onTimeout`, def);
     effectsOk(def.onStart, `${w}.onStart`, def);
     effectsOk(def.drain, `${w}.drain`, def);
+    if (def.onClassEnd) {
+      effectsOk(def.onClassEnd.effects, `${w}.onClassEnd`, def);
+      // 只有真的做到某一步才算圓滿（F2 審查：S7 只在座位說了一句就下課 ≠ 處理完）
+      assert.ok(def.onClassEnd.steps?.length, `${w}: onClassEnd.steps`);
+      for (const s of def.onClassEnd.steps) assert.ok(def.steps.some(x => x.id === s), `${w}: onClassEnd step ${s}`);
+    }
     if (def.special) assert.ok(SPECIALS[def.special], `${w}: special ${def.special} registered`);
     if (def.kind === 'event') {
       const tr = def.trigger;

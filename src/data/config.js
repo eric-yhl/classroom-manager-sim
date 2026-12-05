@@ -141,6 +141,10 @@ export const CONFIG = {
     soothes: 3, // M8：3 位學生
     enrolls: 1, // M9
     trashBefore: hm(19, 10), // M10：19:10 前親自倒完
+    // 停課後的取消／補發（core/missions.js missionPossible）：工作時間只算 14:00–22:00
+    countWorkMinutes: 480, // 計數型任務（M3、M7、M8、M9）從零開始要一整個工作天（還差一半 → 半天）
+    actionWorkMinutes: 60, // 有動作的任務（M1、M4、M5、M6）至少要 1 小時
+    replaceMinWork: 120, // 剩下的工作時間 ≥ 2 小時才補發新任務
   },
 
   // 經理查店（§9.2）

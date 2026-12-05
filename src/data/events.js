@@ -391,7 +391,7 @@ export const EVENTS = [
     id: 'S7',
     category: 'student',
     title: '{student}肚子痛要早退',
-    trigger: { slots: [1, 2, 3], perDay: 0.15, endBuffer: 20, maxPerDay: 1, requires: ['studentSeated'] },
+    trigger: { slots: [1, 2, 3], perDay: 0.15, endBuffer: 30, maxPerDay: 1, requires: ['studentSeated'] }, // 下課前要打完電話（下課時還沒打 = 逾時）
     timeoutMinutes: 45, // 座位 → 電話 → 門口（學生在座位那一步就開始慢慢走下樓）
     tags: ['soothe'],
     steps: [
@@ -426,8 +426,9 @@ export const EVENTS = [
         ],
       },
     ],
-    // 已經在處理（在門口等家長）時剛好下課：家長到了，直接接走（這堂照樣算回數，不扣分）
-    onClassEnd: { text: '下課了，{student}的家長剛好騎車到門口，把他接回家了。' },
+    // 已經打過電話、在門口等家長時剛好下課：家長到了，直接接走（這堂照樣算回數，不扣分）。
+    // steps：只有走到這幾步才算；只在座位說了一句就不管（沒打電話）→ 下課視同逾時
+    onClassEnd: { steps: ['door'], text: '下課了，{student}的家長剛好騎車到門口，把他接回家了。' },
     onTimeout: { effects: { targetSatisfaction: -8 }, text: '{student}痛到在座位上哭出來，同學們手忙腳亂。' },
   },
   {

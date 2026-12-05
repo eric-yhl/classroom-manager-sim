@@ -1520,8 +1520,8 @@ function validate(state, out) {
     const def = defOf(inst);
     if (def.trigger?.requires?.includes('studentSeated') && b.studentId != null) {
       if (!activeSession(state, b.studentId) && !stepOf(inst).afterClass) {
-        // 下課了：已經在處理的（S7 在門口等家長）圓滿結束；還沒處理的視同逾時
-        if (def.onClassEnd && inst.touched) {
+        // 下課了：已經處理到 onClassEnd.steps 那一步的（S7 打過電話、在門口等家長）圓滿結束；其他視同逾時
+        if (def.onClassEnd && inst.touched && (!def.onClassEnd.steps || def.onClassEnd.steps.includes(inst.step))) {
           applyEffects(state, inst, def.onClassEnd.effects, { out });
           finish(state, inst, 'done', fmt(state, inst, def.onClassEnd.text), out);
         } else timeout(state, inst, out);

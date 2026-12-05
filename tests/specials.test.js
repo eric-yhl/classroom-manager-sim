@@ -235,7 +235,7 @@ test('A7 closed day: fast-forwards to the summary, no students or events, trash 
   assert.equal(g.npcs.length, 0);
   assert.equal(g.week.sessionsAttended, weekly, 'no sessions on a closed day');
   assert.equal(trashRecord(g, 4).status, 'auto');
-  assert.ok(!g.events.history.some(h => h.day === 4 && h.outcome !== 'done' && h.title !== '倒垃圾'), 'no events on the closed day');
+  assert.ok(!g.events.history.some(h => h.day === 4 && h.kind !== 'mission' && h.outcome !== 'done' && h.title !== '倒垃圾'), 'no events on the closed day'); // 加分任務的期限可能剛好是停課日 22:00
   assert.ok(!(g.tally.timeouts ?? []).some(t => t.abs >= absMinute(4, 0)), 'nothing timed out on the closed day');
   // 22:00 的經理預告照常（經理順延到第 5 天）
   assert.ok(g.inbox.slice(inboxBefore).some(m => /經理要來/.test(m.title)), 'manager preview at 22:00 of the closed day');

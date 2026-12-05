@@ -43,40 +43,75 @@ export const ELIGIBLE = {
   trashDayInWindow: (state, day) => openWindowDays(state, day).some(isTrashDay),
 };
 
-// 這個任務在期限內還做得到嗎（颱風停課之後檢查）。只有跟「哪天有課、哪天倒垃圾」有關的任務會變得不可能。
+// 這個任務在期限內還做得到嗎（颱風停課之後、補發新任務前檢查）。
+// 硬條件：跟「哪天有課、哪天倒垃圾」有關的任務（M10、M1）。
+// 時間：剩下的工作時間（14:00–22:00、不含停課日）夠不夠——計數型任務（M3、M7、M8、M9）照還差多少按比例要
+// `countWorkMinutes`（一整個工作天），有動作的任務（M1、M4、M5、M6）要 `actionWorkMinutes`；M2 隨時做得到。
+// opts.ignoreClosed：假裝沒有停課（用來分辨「停課才做不到」跟「本來就已經失敗了」）；opts.time === false：只看硬條件。
 const LAST_CLASS_END = Math.max(...T.slots.map(s => s.end));
-export function missionPossible(state, rec) {
+const COUNT_CHECKS = new Set(['interviews', 'soothes', 'enrolls', 'rescue']);
+export function missionPossible(state, rec, opts = {}) {
   const m = missionById(rec.id);
+  const closed = d => !opts.ignoreClosed && isClosed(state, d);
   const today = state.clock.day;
   const minute = state.clock.minute;
   const deadlineDay = Math.floor(rec.deadlineAbs / 1440) + 1;
   const days = [];
-  for (let d = today; d <= deadlineDay; d++) if (!isClosed(state, d)) days.push(d);
+  for (let d = today; d <= deadlineDay; d++) if (!closed(d)) days.push(d);
   if (m?.check === 'trashOnTime') {
-    return days.some(d => isTrashDay(d) && (d > today || (minute < C.trashBefore && trashRecord(state, d)?.status !== 'failed')));
+    if (!days.some(d => isTrashDay(d) && (d > today || (minute < C.trashBefore && trashRecord(state, d)?.status !== 'failed')))) return false;
   }
   if (m?.eligible === 'happyStudent') {
     const later = days.filter(d => d > today || minute < LAST_CLASS_END);
     const wds = later.map(weekdayIndexOf);
     const ids = new Set(happyStudents(state).map(s => s.id));
-    return [...(state.schedule ?? []), ...(state.week?.extra ?? [])].some(e => ids.has(e.studentId) && wds.includes(e.weekday));
+    if (![...(state.schedule ?? []), ...(state.week?.extra ?? [])].some(e => ids.has(e.studentId) && wds.includes(e.weekday))) return false;
   }
+  if (opts.time === false) return true;
+  const left = workingMinutes(state, nowAbs(state), rec.deadlineAbs, { ignoreClosed: opts.ignoreClosed });
+  if (COUNT_CHECKS.has(m?.check)) {
+    const c = rec.issuedAbs != null ? missionCount(state, rec) : null;
+    const share = m.check === 'rescue' ? (c && c.value >= c.target ? 0 : 1)
+      : c ? Math.max(0, c.target - c.value) / c.target : 1;
+    return left >= C.countWorkMinutes * share;
+  }
+  if (m?.instance) return left >= C.actionWorkMinutes;
   return true;
 }
 
-// 停課讓進行中的任務做不到了 → 取消（不算失敗），訊息匣說明；期限內還有工作天（至少 2 小時）就補發一個新任務。
+// 兩個絕對分鐘之間的工作時間：只算每天 14:00–22:00，跳過停課日（過夜的時間不算）
+export function workingMinutes(state, fromAbs, toAbs, { ignoreClosed = false } = {}) {
+  let sum = 0;
+  for (let d = Math.floor(fromAbs / 1440) + 1; d <= Math.floor(toAbs / 1440) + 1; d++) {
+    if (!ignoreClosed && isClosed(state, d)) continue;
+    const a = Math.max(fromAbs, tallyAbs(d, T.dayStart));
+    const b = Math.min(toAbs, tallyAbs(d, T.dayEnd));
+    if (b > a) sum += b - a;
+  }
+  return sum;
+}
+
+// 停課讓進行中的任務做不到了 → 取消（不算失敗），訊息匣說明；期限內還有工作時間（≥ 2 小時）就補發一個做得到的新任務。
+// 停課之前就已經做不到的不會變成取消＋補發：M10（19:10 前沒倒垃圾，19:12 才宣布停課）→ 直接失敗；
+// 其他（M1 沒有開心的學生、計數型任務時間本來就不太夠）→ 不動，期限到了照常判定。
 // 回傳補發的紀錄（有 instance 的由呼叫端 eventEngine 建立實例）。
 export function cancelImpossibleMissions(state, out = []) {
   const replaced = [];
   for (const rec of activeMissions(state)) {
     if (rec.id === MANAGER_MISSION.id || missionPossible(state, rec)) continue;
+    if (!missionPossible(state, rec, { ignoreClosed: true, time: false })) {
+      // 倒垃圾已經錯過＝確定失敗，現在就判；M1（滿意度還會變）留到期限照常判定
+      if (missionById(rec.id)?.check === 'trashOnTime') failMission(state, rec, '19:10 前沒有倒垃圾', out);
+      continue;
+    }
+    if (!missionPossible(state, rec, { ignoreClosed: true })) continue;
     rec.status = 'cancelled';
     rec.endedAbs = nowAbs(state);
     rec.note = '颱風停課';
     if (rec.instId) state.events.active = state.events.active.filter(i => i.id !== rec.instId);
     out.push({ type: 'missionCancelled', id: rec.id, title: rec.title });
-    const workLeft = rec.deadlineAbs - nowAbs(state) - (state.closedDays ?? []).filter(d => tallyAbs(d, 0) > nowAbs(state) && tallyAbs(d, 0) < rec.deadlineAbs).length * (T.dayEnd - T.dayStart);
-    const repl = workLeft >= 120 ? drawReplacement(state, rec) : null;
+    const workLeft = workingMinutes(state, nowAbs(state), rec.deadlineAbs);
+    const repl = workLeft >= C.replaceMinWork ? drawReplacement(state, rec) : null;
     pushInbox(state, {
       from: '區管',
       title: `加分任務取消：${rec.title}`,
@@ -92,7 +127,9 @@ export function cancelImpossibleMissions(state, out = []) {
 function drawReplacement(state, old) {
   const rng = createRng(deriveSeed(state.seed, 'mission-replace', state.clock.day, old.n));
   const drawn = new Set(state.missions.drawn);
-  const ok = MISSIONS.filter(m => m.id !== old.id && isEligible(state, m, state.clock.day) && m.check !== 'rescue');
+  // 補發的題目要在剩下的時間（同一個期限）做得到：不到一個工作天就不會抽到面談／招生／安撫這種計數型任務
+  const ok = MISSIONS.filter(m => m.id !== old.id && isEligible(state, m, state.clock.day) && m.check !== 'rescue'
+    && missionPossible(state, { id: m.id, deadlineAbs: old.deadlineAbs, bind: {} }));
   const fresh = ok.filter(m => !drawn.has(m.id));
   const m = pick(rng, fresh.length ? fresh : ok);
   if (!m) return null;
