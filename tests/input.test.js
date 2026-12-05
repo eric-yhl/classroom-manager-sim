@@ -59,3 +59,47 @@ test('blur clears held keys', () => {
   t.dispatchEvent(new Event('blur'));
   assert.equal(input.currentDir(), null);
 });
+
+test('keys with ctrl/meta/alt modifiers are ignored', () => {
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    const t = new EventTarget();
+    const input = createInput(t);
+    let interacted = 0;
+    input.onInteract(() => interacted++);
+    const move = new Event('keydown');
+    move.code = 'KeyW';
+    move[mod] = true;
+    t.dispatchEvent(move);
+    const act = new Event('keydown');
+    act.code = 'Space';
+    act[mod] = true;
+    t.dispatchEvent(act);
+    assert.equal(input.currentDir(), null, mod);
+    assert.equal(interacted, 0, mod);
+  }
+});
+
+test('inactive input ignores keys without preventing default, and works once active', () => {
+  const t = new EventTarget();
+  let active = false;
+  const input = createInput(t, { isActive: () => active });
+  let interacted = 0;
+  input.onInteract(() => interacted++);
+
+  const w = new Event('keydown', { cancelable: true });
+  w.code = 'KeyW';
+  t.dispatchEvent(w);
+  const sp = new Event('keydown', { cancelable: true });
+  sp.code = 'Space';
+  t.dispatchEvent(sp);
+  assert.equal(input.currentDir(), null);
+  assert.equal(interacted, 0);
+  assert.equal(w.defaultPrevented, false);
+  assert.equal(sp.defaultPrevented, false);
+
+  active = true;
+  fakeKey(t, 'keydown', 'KeyW');
+  assert.equal(input.currentDir(), 'up');
+  fakeKey(t, 'keydown', 'Space');
+  assert.equal(interacted, 1);
+});

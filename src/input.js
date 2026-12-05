@@ -14,11 +14,12 @@ export function isInteractKey(code) {
 }
 
 // target 預設是 window；測試時傳入 EventTarget
-export function createInput(target = globalThis.window) {
+export function createInput(target = globalThis.window, { isActive = () => true } = {}) {
   const held = [];
   const listeners = new Set();
 
   target.addEventListener('keydown', e => {
+    if (!isActive() || e.ctrlKey || e.metaKey || e.altKey) return;
     const dir = keyToDir(e.code);
     if (dir) {
       e.preventDefault?.();

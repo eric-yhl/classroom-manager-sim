@@ -14,7 +14,7 @@ const ctx = canvas.getContext('2d');
 canvas.width = MAP_W * TILE_PX;
 canvas.height = MAP_H * TILE_PX + TOP_MARGIN;
 
-const input = createInput(window);
+const input = createInput(window, { isActive: () => game !== null });
 let game = null;
 
 function setupSelect() {
