@@ -138,6 +138,9 @@ function changeMood(state, m, delta, why, out) {
   out.push({ type: 'managerMood', delta, why, mood: m.mood });
 }
 
+// 在場期間（進門那個檢查點已經處理過的逾時不算：那時候他還沒進門）
+export const presenceStart = m => m.presentFromAbs + 0.5;
+
 export const clampComment = mood => Math.max(CONFIG.score.commentMin, Math.min(CONFIG.score.commentMax, mood));
 
 // 經理「看得到」一個事件的地點（決定性：座位、物件、樓層抵達格；人物用他的目的地，老師用他該在的樓層）
@@ -166,7 +169,7 @@ function perceive(state, minute, out) {
   const m = state.manager;
   const now = tallyAbs(state.clock.day, minute);
   // 在場期間的逾時：每個 −2，M11 失敗
-  for (const t of tallyIn(state, 'timeouts', m.presentFromAbs, now)) {
+  for (const t of tallyIn(state, 'timeouts', presenceStart(m), now)) {
     if (m.seenTimeouts.includes(t.id)) continue;
     m.seenTimeouts.push(t.id);
     changeMood(state, m, M.timeoutPenalty, '看到事情逾時', out);
@@ -327,7 +330,7 @@ function leave(state, m, minute, out) {
   // M11：在場期間沒有任何逾時
   const rec = missionRecord(state, 'M11');
   if (rec) {
-    if (tallyIn(state, 'timeouts', m.presentFromAbs, m.leftAbs).length) failMission(state, rec, '經理在場時有事情逾時', out);
+    if (tallyIn(state, 'timeouts', presenceStart(m), m.leftAbs).length) failMission(state, rec, '經理在場時有事情逾時', out);
     else completeMission(state, rec, out, m.leftAbs);
   }
   const signed = comment > 0 ? `+${comment}` : String(comment);

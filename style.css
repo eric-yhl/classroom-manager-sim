@@ -258,3 +258,39 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 .notice.chip .notice-text { display: none; }
 .notice.chip .notice-title { font-size: 12px; }
 .notice.chip .notice-title::after { content: '（M 查看）'; font-weight: normal; }
+
+/* ───────── Phase E：加分任務、經理查店 ───────── */
+.goals-list li.mission, .goals-list li.manager { display: block; margin-top: 3px; padding-top: 3px; border-top: 1px dashed #5a5468; }
+.goals-list .m-head { display: flex; gap: 4px; align-items: baseline; font-weight: bold; color: #ffd54a; }
+.goals-list .m-title { flex: 1; }
+.goals-list .m-short { display: none; }
+.goals-list .m-pts { font-size: 11px; opacity: .85; }
+.goals-list .m-sub { display: flex; gap: 6px; font-size: 11px; opacity: .9; padding-left: 14px; }
+.goals-list .m-dl { margin-left: auto; font-family: ui-monospace, Consolas, monospace; }
+.goals-list li.m11 .m-head, .goals-list li.manager .m-head { color: #ffab7a; }
+.goals-list li.manager .m-sub { padding-left: 0; }
+.goals-list li.mission.idle .m-head { color: #d8c890; font-weight: normal; }
+.goals-list li.mission.idle .m-sub { padding-left: 0; opacity: .7; }
+/* 小標籤模式：只留短標題＋期限 */
+.goals.chip .goals-list li.mission, .goals.chip .goals-list li.manager { display: flex; gap: 6px; margin: 0; padding: 0; border: none; align-items: baseline; }
+.goals.chip .goals-list .m-title, .goals.chip .goals-list .m-pts, .goals.chip .goals-list .m-prog { display: none; }
+.goals.chip .goals-list .m-short { display: inline; }
+.goals.chip .goals-list .m-sub { padding-left: 0; }
+.goals.chip .goals-list li.manager .m-head { display: none; }
+.goals.chip .goals-list li.mission.idle .m-sub { display: none; }
+.mission-hist { list-style: none; margin: 2px 0 0; padding: 0; }
+.inbox-list .mission-hist li, .mission-hist li { display: grid; grid-template-columns: 1.2em 3.6em 1fr auto; gap: 4px; margin: 0; white-space: normal; }
+.mission-hist .mh-done .mh-mark { color: #7dff9a; }
+.mission-hist .mh-failed .mh-mark { color: #ff7a7a; }
+.mission-hist .mh-pts { opacity: .8; font-size: 11px; }
+.panel .mission-hist { font-size: 13px; }
+.panel .mission-hist .mh-done .mh-mark { color: #2e8a3e; }
+.panel .mission-hist .mh-failed .mh-mark { color: #c0392b; }
+.inbox-list li.ib-missions { padding-bottom: 4px; border-bottom: 1px dashed #5a5468; }
+.score-table tr.bonus-row td.detail { font-size: 12px; }
+.manager-preview { font-weight: bold; }
+.log-active li.mission { border-left-color: #ffd54a; }
+.dialog.mission { background: #fff8d0; box-shadow: 0 0 0 3px #fff8d0, 0 0 0 6px #5a4210, 0 10px 24px rgba(0,0,0,.45); border-color: #5a4210; color: #4a3410; }
+.dialog.mission .dlg-choice.sel { background: #5a4210; }
+.dialog.rant { background: #eef0f6; box-shadow: 0 0 0 3px #eef0f6, 0 0 0 6px #26324e, 0 10px 24px rgba(0,0,0,.45); border-color: #26324e; color: #26324e; }
+.dialog.rant .dlg-choice.sel { background: #26324e; }

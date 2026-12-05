@@ -1,11 +1,12 @@
 // 事件標記（canvas）：地點上方的「！」泡泡＋縮小中的倒數圓環，會上下脈動；快逾時會閃。
 // 以及教室長頭上的忙碌進度條（costMinutes）。
-import { stepLocation, nowAbs } from '../core/eventEngine.js';
+import { stepLocation, nowAbs, defOf, tileTargets } from '../core/eventEngine.js';
 
 const T = 16;
 const COLORS = {
   event: { ring: '#ff5a5a', fill: '#fff3d6', mark: '#d6334f', edge: '#4a3428' },
   task: { ring: '#4fb0ff', fill: '#eaf6ff', mark: '#2a6fb0', edge: '#243a52' },
+  mission: { ring: '#ffd54a', fill: '#fff8d0', mark: '#d8a018', edge: '#5a4210' }, // 加分任務：金色星星
 };
 
 // 泡泡底部最高到這裡：畫布上方只留 8px，第 0 列的物件（面談桌）標記要往下移到物件上，才不會被切掉
@@ -24,7 +25,23 @@ export function markerAnchor(loc) {
   return { cx, bottom: Math.max(MIN_BOTTOM, bottom) };
 }
 
-function bubble(g, cx, bottom, c, flash) {
+// 5×5 的星星、9×6 的相機（加分任務）
+const STAR = ['..s..', '.sss.', 'sssss', '.sss.', 's...s'];
+const CAMERA = ['..ooo....', 'ooooooooo', 'oGGoLLoRo', 'oGoLwLoGo', 'oGGoLLoGo', 'ooooooooo'];
+const CAM_PAL = { o: '#2d2a33', G: '#9a9ab0', L: '#5ab0ff', w: '#ffffff', R: '#ff5a5a' };
+
+function pixels(g, rows, pal, x, y) {
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < rows[r].length; c++) {
+      const col = pal[rows[r][c]];
+      if (!col) continue;
+      g.fillStyle = col;
+      g.fillRect(x + c, y + r, 1, 1);
+    }
+  }
+}
+
+function bubble(g, cx, bottom, c, flash, glyph = 'bang') {
   const w = 11;
   const h = 12;
   const x = cx - Math.floor(w / 2);
@@ -38,11 +55,65 @@ function bubble(g, cx, bottom, c, flash) {
   g.fillStyle = c.edge;
   g.fillRect(cx - 1, y + h, 3, 1);
   g.fillRect(cx, y + h + 1, 1, 2);
+  if (glyph === 'star') {
+    pixels(g, STAR, { s: c.mark }, cx - 2, y + 3);
+    return { x, y, w, h };
+  }
   // 「！」
   g.fillStyle = c.mark;
   g.fillRect(cx - 1, y + 2, 3, 5);
   g.fillRect(cx - 1, y + 8, 3, 2);
   return { x, y, w, h };
+}
+
+// 小相機（M5 拍照地點）：目前這一張會跳動、比較亮；之後的比較淡
+function cameraMarker(g, cx, bottom, current, now) {
+  const bob = current ? Math.round(Math.sin(now / 200) * 1.5) : 0;
+  const x = cx - 6;
+  const y = bottom - 10 + bob;
+  g.globalAlpha = current ? 1 : 0.6;
+  g.fillStyle = '#5a4210';
+  g.fillRect(x, y, 13, 10);
+  g.fillStyle = current ? '#fff8d0' : '#e8dcb0';
+  g.fillRect(x + 1, y + 1, 11, 8);
+  pixels(g, CAMERA, CAM_PAL, x + 2, y + 2);
+  g.globalAlpha = 1;
+}
+
+// 一個步驟的地點（tile）在這層的位置（跟 stepLocation 一樣取中間）
+function tileAnchor(target, floor) {
+  const here = tileTargets(target).filter(t => t.floor === floor);
+  if (!here.length) return null;
+  const x0 = Math.min(...here.map(t => t.x));
+  const x1 = Math.max(...here.map(t => t.x));
+  const y0 = Math.min(...here.map(t => t.y));
+  return markerAnchor({ kind: 'tile', x: (x0 + x1) / 2, y: y0 });
+}
+
+function drawMissionMarker(g, state, inst, floor, now, frac) {
+  const def = defOf(inst);
+  const c = COLORS.mission;
+  if (def.photo) {
+    const at = def.steps.findIndex(s => s.id === inst.step);
+    // 之後的先畫，目前這一個最後畫（在最上面）
+    for (let k = def.steps.length - 1; k >= at; k--) {
+      const a = tileAnchor(def.steps[k].location.target, floor);
+      if (!a) continue;
+      cameraMarker(g, a.cx, a.bottom, k === at, now);
+      if (k === at) ring(g, a.cx + 0.5, a.bottom - 5, 9, frac, c.ring);
+    }
+    return;
+  }
+  const loc = stepLocation(state, inst);
+  if (loc.floor !== floor) return;
+  const pulse = Math.round(Math.sin(now / 260) * 1.5);
+  // 好幾個地點（M1：每位符合的學生）每個都畫一顆星星
+  const spots = loc.kind === 'seat' && loc.tiles.length > 1 ? loc.tiles.map(t => ({ kind: 'seat', x: t.x, y: t.y })) : [loc];
+  for (const spot of spots) {
+    const a = markerAnchor(spot);
+    const b = bubble(g, a.cx, a.bottom + pulse, c, false, 'star');
+    if (spots.length === 1) ring(g, a.cx + 0.5, b.y + b.h / 2, 9, frac, c.ring);
+  }
 }
 
 // 倒數圓環：剩下的比例（順時針，從 12 點方向開始縮小）
@@ -63,6 +134,11 @@ export function drawEventMarkers(g, state, floor, now) {
   const t = nowAbs(state);
   for (const inst of state.events.active) {
     if (inst.ephemeral) continue;
+    if (inst.kind === 'mission') {
+      const total = Math.max(1, inst.deadlineAbs - inst.startedAbs);
+      drawMissionMarker(g, state, inst, floor, now, Math.max(0, Math.min(1, (inst.deadlineAbs - t) / total)));
+      continue;
+    }
     const loc = stepLocation(state, inst);
     if (loc.floor !== floor || loc.kind === 'global') continue;
     const total = Math.max(1, inst.deadlineAbs - inst.startedAbs);

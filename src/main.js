@@ -4,7 +4,7 @@ import { CONFIG } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
 import { visibleLabels } from './core/labels.js';
-import { createGame, stepGame, advanceDay, blockingScreen } from './core/state.js';
+import { createGame, stepGame, advanceGame, advanceDay, blockingScreen, beginMission } from './core/state.js';
 import { createInput, isControlTarget, isInteractKey } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { rowsCanvas } from './render/spriteCache.js';
@@ -26,6 +26,9 @@ import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './c
 import { finishGame } from './core/goals.js';
 import { withdraw } from './core/students.js';
 import { findPath } from './core/pathfind.js';
+import { rantPrompt, answerRant, startManagerDay, MANAGER_NPC_ID } from './core/managerVisit.js';
+import { npcDrawPos } from './core/npc.js';
+import { RANT_CHOICES, EXCUSES } from './data/manager.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -415,6 +418,10 @@ input.onInteract(() => {
     toast(`${state.player.busyLabel ?? '處理中'}……`, 1200);
     return;
   }
+  if (rantPrompt(state)) {
+    openRantDialog();
+    return;
+  }
   const t = interactTarget(state.player);
   if (t?.id === 'phone') {
     openPhoneMenu();
@@ -496,6 +503,51 @@ function openStudentList() {
   });
 }
 
+// ───────── 經理碎碎念（§9.2）：對話框，時鐘不停 ─────────
+function openRantDialog() {
+  const r = rantPrompt(state);
+  if (!r) return;
+  ui.dialog = { type: 'rant', id: r.id };
+  dialog.show({
+    key: `rant:${r.id}`, kind: 'rant', title: '經理碎碎念',
+    text: r.text, timer: '',
+    choices: [
+      { text: RANT_CHOICES.listen, meta: `〔${CONFIG.manager.listenMinutes} 分〕` },
+      { text: RANT_CHOICES.excuse, meta: '' },
+    ],
+  });
+}
+
+function pickRant(i) {
+  const choice = i === 0 ? 'listen' : 'excuse';
+  const r = answerRant(state, choice);
+  if (!r.ok) {
+    if (r.reason === 'busy') toast('還在忙，等一下……', 1200);
+    ui.dialog = null;
+    dialog.close();
+    return;
+  }
+  ui.dialog = null;
+  dialog.close();
+  handleEvents(r.out);
+  if (choice === 'excuse') toast(`你：${EXCUSES[state.manager.rants % EXCUSES.length]}`, 2400);
+  else toast('你點頭點了五分鐘。經理滿意地拍拍你的肩膀。', 2400);
+}
+
+// 經理走到旁邊開始念：沒有其他對話框、沒有在忙就打開（玩家正在處理別的事件就等一下）
+function syncRant() {
+  if (ui.modal) return;
+  const r = rantPrompt(state);
+  if (ui.dialog?.type === 'rant') {
+    if (!r || r.id !== ui.dialog.id) {
+      ui.dialog = null;
+      dialog.close();
+    }
+    return;
+  }
+  if (r && !dialog.open && !isBusy(state) && !ui.anim) openRantDialog();
+}
+
 function closeDialog() {
   if (ui.dialog?.type === 'event') cancelEvent(state, ui.dialog.instId); // 只有玩家自己開的預約會被取消
   ui.dialog = null;
@@ -506,6 +558,10 @@ function pickChoice(i) {
   const d = ui.dialog;
   const m = dialog.model;
   if (!d || !m) return;
+  if (d.type === 'rant') {
+    pickRant(i);
+    return;
+  }
   if (d.type === 'phone') {
     const c = m.choices[i];
     const inst = c.instId && state.events.active.find(x => x.id === c.instId);
@@ -562,7 +618,8 @@ function dialogKey(e) {
   else if (c === 'Space' || c === 'Enter' || c === 'KeyE') { if (!e.repeat) dialog.confirm(); }
   else if (/^(Digit|Numpad)[1-9]$/.test(c)) dialog.pick(Number(c.at(-1)) - 1);
   else if (c === 'Escape' || c === 'Backspace') {
-    if (ui.dialog?.type === 'students') openPhoneMenu();
+    if (ui.dialog?.type === 'rant') pickRant(1); // 想走 = 找藉口溜走
+    else if (ui.dialog?.type === 'students') openPhoneMenu();
     else closeDialog();
   } else return false;
   return true;
@@ -591,8 +648,21 @@ function handleEvents(events) {
     if (e.type === 'satisfaction' && e.floor === state.player.floor) {
       const sign = e.delta >= 0 ? '+' : '';
       floaters.spawn(`${sign}${e.delta}%`, e.x, e.y - (e.source === 'event' ? 1.1 : 0.6), cssScale, e.delta >= 0 ? 'up' : 'down');
-    } else if (e.type === 'eventTimeout') {
+    } else if (e.type === 'eventTimeout' && e.kind !== 'mission') {
       toast(`⌛ ${e.title}：${e.text}`, 3600);
+    } else if (e.type === 'missionDone') {
+      toast(`★ 加分任務完成：${e.title}（+${e.awarded}${e.awarded < e.points ? '，加分已達上限' : ''}）`, 3600);
+    } else if (e.type === 'missionFailed') {
+      toast(`加分任務失敗：${e.title}${e.note ? `（${e.note}）` : ''}`, 3200);
+    } else if (e.type === 'managerMood') {
+      const npc = state.npcs.find(n => n.id === MANAGER_NPC_ID);
+      if (npc && npc.floor === state.player.floor) {
+        const pos = npcDrawPos(npc);
+        floaters.spawn(e.delta > 0 ? `經理 +${e.delta}` : `經理 ${e.delta}`, pos.x, pos.y - 1.2, cssScale, e.delta > 0 ? 'up' : 'down');
+      }
+      if (e.delta < 0 && e.why !== '找藉口溜走') toast(`經理皺起眉頭，在資料夾上寫了什麼……（${e.why}）`, 2600);
+    } else if (e.type === 'managerLeft') {
+      toast(`經理離開了。評語 ${e.comment > 0 ? '+' : ''}${e.comment}（看訊息匣）`, 3600);
     } else if (e.type === 'eventSpawned' && e.kind === 'event') {
       toast(`！ ${e.title}`, 2000);
     } else if (e.type === 'enrolled') {
@@ -669,6 +739,7 @@ function update(now) {
   }
   updatePlayer(now);
   syncDialog();
+  syncRant();
   updateNotice(now);
 }
 
@@ -762,6 +833,14 @@ if (DEBUG) {
     finish: (kind = 'graded', reason = null) => { finishGame(state, kind, reason); openBlockingScreen(); return state.ending; },
     withdraw: n => { for (const st of state.students.filter(x => x.status === 'enrolled').slice(0, n)) withdraw(state, st); },
     teleport: (floor, x, y, facing = 'down') => { state.player = { ...state.player, floor, x, y, facing }; ui.anim = null; },
+    // Phase E 驗證用
+    mission: id => beginMission(state, id)?.id ?? null,
+    managerToday: () => {
+      Object.assign(state.manager, { day: state.clock.day, status: 'scheduled' });
+      return startManagerDay(state)?.id ?? null;
+    },
+    rantNow: () => { if (state.manager.status === 'visiting') { state.manager.nextRant = state.clock.minute; state.manager.rant = null; } },
+    advance: minutes => { handleEvents(advanceGame(state, minutes)); },
     // 走到某個物件旁邊（面對它）要按的方向鍵
     pathTo: target => {
       const DIR = { '0,-1': 'ArrowUp', '0,1': 'ArrowDown', '-1,0': 'ArrowLeft', '1,0': 'ArrowRight' };

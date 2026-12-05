@@ -224,6 +224,10 @@ export const VISITOR_LOOKS = {
   inspector: [
     { hair: '#4a4a4a', shirt: '#22262e', tie: '#c0392b', pants: '#22262e', glasses: true, clipboard: true },
   ],
+  // 經理（§9.2）：年紀比較大、灰髮禿頂、八字鬍、眼鏡、深藍西裝金領帶、拿資料夾
+  manager: [
+    { hair: '#a8a4a0', shirt: '#26324e', tie: '#e0b040', pants: '#26324e', glasses: true, clipboard: true, older: true },
+  ],
 };
 
 const visitorCache = new Map();
@@ -235,6 +239,13 @@ export function visitorArt(look, variant = 0) {
   if (art) return art;
   const L = list[variant % list.length];
   const front = adultRows(L);
+  if (L.older) {
+    // 頭頂禿了（露出皮膚）、兩側灰髮、八字鬍
+    front[2] = '....osssssso....';
+    front[3] = '...ohssssssho...';
+    front[4] = '...ohssssssho...';
+    front[9] = '...osshhhhsso...';
+  }
   if (L.clipboard) {
     // 訪查員拿著資料夾（右手邊）
     for (const [y, row] of [[14, 'oddddo'], [15, 'odwwdo'], [16, 'odwwdo'], [17, 'oddddo']]) {

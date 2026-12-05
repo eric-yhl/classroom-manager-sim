@@ -167,8 +167,11 @@ export function missionCount(state, rec) {
     case 'soothes': return { value: new Set(tallyIn(state, 'soothes', from, to).map(e => e.studentId)).size, target: C.soothes };
     case 'enrolls': return { value: tallyIn(state, 'enrolls', from, to).length, target: C.enrolls };
     case 'trashOnTime': return { value: tallyIn(state, 'trash', from, to).filter(e => e.minute < C.trashBefore).length, target: 1 };
-    case 'noTimeouts':
-    case 'managerNoTimeouts': return { value: tallyIn(state, 'timeouts', from, to).length, target: 0 };
+    case 'noTimeouts': return { value: tallyIn(state, 'timeouts', from, to).length, target: 0 };
+    case 'managerNoTimeouts': { // 經理進門之後才算
+      const start = state.manager?.presentFromAbs;
+      return { value: start == null ? 0 : tallyIn(state, 'timeouts', start + 0.5, to).length, target: 0 };
+    }
     case 'rescue': {
       const st = studentById(state, rec.bind.studentId);
       return { value: st ? projectedSatisfaction(state, st) : 0, target: C.rescueTarget };

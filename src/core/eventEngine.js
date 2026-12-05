@@ -147,7 +147,7 @@ export function locationLabel(state, inst) {
 function nameOfNpc(state, npc) {
   if (npc.kind === 'student') return studentById(state, npc.ref)?.name ?? '學生';
   if (npc.kind === 'teacher') return `${teacherById(state, npc.ref)?.name ?? ''}老師`;
-  return { parent: '家長', passerby: '路人', applicant: '應徵者', inspector: '訪查員' }[npc.ref] ?? '訪客';
+  return { parent: '家長', passerby: '路人', applicant: '應徵者', inspector: '訪查員', manager: '經理' }[npc.ref] ?? '訪客';
 }
 
 // 玩家現在能不能處理這個實例（面對地點／站在那層／全館）

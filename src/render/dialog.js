@@ -59,7 +59,7 @@ export function createDialog(root, { onPick } = {}) {
       model = m;
       lastKey = m.key;
       if (!same) selected = 0;
-      root.classList.toggle('task', m.kind === 'task');
+      for (const k of ['task', 'mission', 'rant']) root.classList.toggle(k, m.kind === k);
       title.textContent = m.title;
       text.textContent = m.text;
       timer.textContent = m.timer ?? '';

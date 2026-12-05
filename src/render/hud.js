@@ -9,6 +9,24 @@ import {
   goalProgress, isTrashDay, trashRecord, avgSatisfaction, GAME_OVER_TEXT, DIFFICULTY_LABELS, TOTAL_WEEKS,
 } from '../core/goals.js';
 import { drawEndingScene } from './scenes.js';
+import { missionStatus, nextMissionDay } from '../core/missions.js';
+import { managerTomorrow, managerPresent } from '../core/managerVisit.js';
+
+const MISSION_MAX = CONFIG.score.missionsMax;
+const STATUS_MARK = { done: '✓', failed: '✗', active: '…' };
+
+// 加分任務紀錄（訊息匣上方、結局）
+function missionHistoryList(state) {
+  const ul = el('ul', 'mission-hist');
+  for (const h of [...(state.missions?.history ?? [])].reverse()) {
+    const li = el('li', `mh-${h.status}`);
+    const pts = h.status === 'done' ? (h.awarded < h.points ? `+${h.awarded}（上限）` : `+${h.points}`) : `+${h.points}`;
+    li.append(el('span', 'mh-mark', STATUS_MARK[h.status] ?? '·'), el('span', 'mh-day', `第${h.day}天`),
+      el('span', 'mh-title', h.title), el('span', 'mh-pts', h.status === 'failed' ? (h.note ?? '') : pts));
+    ul.append(li);
+  }
+  return ul;
+}
 
 const SLOTS = CONFIG.time.slots;
 const G = CONFIG.goals;
@@ -83,17 +101,46 @@ export function createHud(doc = document) {
     const g = state.week.goals;
     const diff = g && g.difficulty !== 'normal' ? `（${DIFFICULTY_LABELS[g.difficulty]}）` : '';
     const title = `第${state.week.number}週目標${diff}`;
-    const sig = `${title}|${prog.map(p => `${p.id}${p.value}${p.target}`).join(',')}|${note}`;
+    const missions = missionStatus(state);
+    const present = managerPresent(state);
+    const mood = present ? state.manager.mood : null;
+    const msig = missions.map(m => `${m.id}${m.progress}${m.deadline}`).join(',');
+    const sig = `${title}|${prog.map(p => `${p.id}${p.value}${p.target}`).join(',')}|${note}|${msig}|${state.bonus.missions}|${present}${mood}`;
     if (last.goals !== sig) {
       last.goals = sig;
       goalsTitle.textContent = title;
-      goalsList.replaceChildren(...prog.map(p => {
+      const rows = prog.map(p => {
         const li = el('li', p.met ? 'met' : null);
         li.append(el('span', 'g-label', p.label));
         if (p.id === 'trash' && note) li.append(el('span', 'g-note', note));
         li.append(el('span', 'g-val', goalValueText(p)));
         return li;
-      }));
+      });
+      // 加分任務（§9.1）：目前的任務、進度、期限；沒有任務時顯示累計
+      for (const m of missions) {
+        const li = el('li', `mission${m.id === 'M11' ? ' m11' : ''}`);
+        li.title = `加分任務：${m.title}（+${m.points}）`;
+        const head = el('span', 'm-head');
+        head.append(el('span', 'm-star', '★'), el('span', 'm-title', m.title), el('span', 'm-short', m.short), el('span', 'm-pts', `+${m.points}`));
+        const sub = el('span', 'm-sub');
+        if (m.progress) sub.append(el('span', 'm-prog', m.progress));
+        sub.append(el('span', 'm-dl', m.deadline));
+        li.append(head, sub);
+        rows.push(li);
+      }
+      if (present) {
+        const li = el('li', 'manager');
+        li.append(el('span', 'm-head', '經理巡店中（到 21:00）'), el('span', 'm-sub', `經理心情 ${signed(mood)}`));
+        rows.push(li);
+      }
+      if (!missions.some(m => m.id !== 'M11')) {
+        const next = nextMissionDay(state.clock.day);
+        const li = el('li', 'mission idle');
+        li.append(el('span', 'm-head', `★ 加分 +${state.bonus.missions}／${MISSION_MAX}`),
+          el('span', 'm-sub', next ? `下一個任務：第${next}天` : '沒有新任務了'));
+        rows.push(li);
+      }
+      goalsList.replaceChildren(...rows);
     }
     const unread = Math.max(0, (state.inbox?.length ?? 0) - (state.inboxRead ?? 0));
     if (last.unread !== unread) {
@@ -124,7 +171,7 @@ export function createHud(doc = document) {
       // 另一層樓的事件（§10）
       let other = 0;
       for (const inst of state.events.active) {
-        if (inst.ephemeral) continue;
+        if (inst.ephemeral || inst.kind === 'mission') continue;
         const f = stepLocation(state, inst).floor;
         if (f && f !== floor) other += 1;
       }
@@ -143,7 +190,10 @@ export function createHud(doc = document) {
       inboxEl.hidden = !open;
       if (!open) return;
       state.inboxRead = state.inbox.length;
-      inboxList.replaceChildren(...[...state.inbox].reverse().map(m => {
+      const hist = el('li', 'ib-missions');
+      hist.append(el('div', 'ib-head', `加分任務紀錄（+${state.bonus.missions}／${MISSION_MAX}）`));
+      if (state.missions?.history?.length) hist.append(missionHistoryList(state));
+      inboxList.replaceChildren(hist, ...[...state.inbox].reverse().map(m => {
         const li = el('li');
         li.append(el('div', 'ib-head', `第${m.day}天 ${formatTime(m.minute)}・${m.from}：${m.title}`), el('div', null, m.text));
         return li;
@@ -215,6 +265,29 @@ export function createHud(doc = document) {
           ul.append(li);
         }
         summaryBody.append(ul);
+      }
+      // 加分任務（§9.1）：今天結束的、還在進行的
+      const dayStart = (i.day - 1) * 1440;
+      const ms = (state.missions?.history ?? []).filter(h => h.status === 'active' || (h.endedAbs != null && h.endedAbs >= dayStart));
+      if (ms.length) {
+        summaryBody.append(el('h3', null, `加分任務（累計 +${state.bonus.missions}／${MISSION_MAX}）`));
+        const ul = el('ul', 'goal-rows');
+        for (const h of ms) {
+          const li = el('li', h.status === 'done' ? 'met' : null);
+          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : '進行中（明天 22:00 前）';
+          li.append(el('span', 'g-mark', STATUS_MARK[h.status]), el('span', null, h.title), el('span', 'g-val', right));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+      // 經理查店（§9.2）
+      const mg = state.manager;
+      if (mg?.status === 'left' && mg.day === i.day) {
+        summaryBody.append(el('h3', null, `經理查店：評語 ${signed(mg.comment)}`));
+        summaryBody.append(el('p', mg.comment < 0 ? 'bad' : null, mg.commentText));
+      }
+      if (managerTomorrow(state)) {
+        summaryBody.append(el('p', 'warn manager-preview', `明天經理要來！（第${mg.day}天 15:00–21:00）事情別放著逾時。`));
       }
       if (state.inspection) {
         summaryBody.append(el('p', 'warn', `第${state.inspection.day}天 ${formatTime(state.inspection.minute)} 教育局訪查！`));
@@ -295,10 +368,16 @@ export function createHud(doc = document) {
       row('每週目標', `${weeks.length}／${TOTAL_WEEKS} 週已評價`, `${s.weekly}／40`);
       row('招生', `新入會 ${s.newStudents} 人 × ${CONFIG.score.perEnrol}`, `${s.enrol}／30`);
       row('平均滿意度', `在籍 ${e.enrolled} 人平均 ${s.avg}% × 0.3`, `${s.satisfaction}／30`);
-      row('區管加分任務', '（之後的版本）', `+${s.missions}`);
-      row('經理評語', '（之後的版本）', signed(s.comment));
+      const mh = state.missions?.history ?? [];
+      const doneN = mh.filter(h => h.status === 'done').length;
+      row('區管加分任務', `完成 ${doneN}／${mh.length} 項（最多 +${MISSION_MAX}）`, `+${s.missions}`, 'bonus-row');
+      const mg = state.manager;
+      const cmt = mg?.status === 'left' ? mg.commentText
+        : mg?.status === 'cancelled' ? '颱風順延，經理這次沒來。' : '經理還沒來查店。';
+      row('經理評語', cmt, signed(s.comment), 'bonus-row');
       row('總分', '', String(s.total), 'total');
       finalBody.append(el('h3', null, over ? '目前的統計' : '分數明細'), table);
+      if (mh.length) finalBody.append(el('h3', null, '加分任務'), missionHistoryList(state));
       if (weeks.length) {
         const w = el('div', 'weeks');
         for (const h of weeks) w.append(el('span', null, `第${h.week}週 ${h.count}/3 → +${h.points}`));
