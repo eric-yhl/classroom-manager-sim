@@ -5,7 +5,7 @@ import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
 import { visibleLabels } from './core/labels.js';
 import { createGame, stepGame, advanceDay, blockingScreen } from './core/state.js';
-import { createInput } from './input.js';
+import { createInput, isControlTarget, isInteractKey } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { rowsCanvas } from './render/spriteCache.js';
 import { drawFloor, floorProps, TILE_PX } from './render/mapRenderer.js';
@@ -56,13 +56,12 @@ const selectEl = document.getElementById('select');
 const playEl = document.getElementById('play');
 const confirmEl = document.getElementById('confirm');
 
-// localStorage 可能不能用（隱私模式、被停用）：拿不到就當作沒有存檔功能
+// localStorage 可能不能用（隱私模式、被停用）：讀不到就當作沒有存檔功能。
+// 只用讀取來判斷（容量滿了的時候寫入會失敗，但舊的存檔還是讀得到，不能因此藏起來）；寫入失敗由 saveGame 回報。
 function safeStorage() {
   try {
     const st = window.localStorage;
-    const k = '__cms_probe';
-    st.setItem(k, '1');
-    st.removeItem(k);
+    st.getItem('classroom-manager-sim.save');
     return st;
   } catch {
     return null;
@@ -97,12 +96,19 @@ let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
 let screenSize = { w: 0, h: 0 }; // 畫面的 CSS 大小
 let lastToastText = null;
-const input = createInput(window, { isActive: () => state !== null });
+// 有擋住畫面的頁面（結算、結局）時不收遊戲按鍵：讓焦點所在的按鈕自己處理空白鍵／Enter
+const input = createInput(window, { isActive: () => state !== null && !ui.modal });
+// 結算畫面：焦點不在按鈕上（例如點了別的地方）時，空白鍵／Enter／E 一樣是「繼續」
+window.addEventListener('keydown', e => {
+  if (ui.modal !== 'summary' || e.repeat || isControlTarget(e) || !isInteractKey(e.code)) return;
+  e.preventDefault();
+  continueDay();
+});
 const dialog = createDialog(document.getElementById('dialog'), { onPick: i => pickChoice(i) });
 const eventLog = createEventLog(document.getElementById('eventlog'));
 input.setCapture(e => dialogKey(e));
 window.addEventListener('keydown', e => {
-  if (!state || dialog.open || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!state || ui.modal || dialog.open || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isControlTarget(e)) return;
   if (e.code === 'KeyJ') eventLog.toggle();
   else if (e.code === 'KeyM') toggleInbox();
 });
@@ -245,6 +251,7 @@ function setupTitle() {
 }
 
 function continueGame() {
+  firstGame = false; // 讀檔之後「再玩一次」要用新的種子
   const r = loadGame(storage);
   if (r.error) { // 剛好被別的分頁改掉
     showTitle();
@@ -303,7 +310,7 @@ function beginPlay(s) {
   selectEl.hidden = true;
   playEl.hidden = false;
   hud.reset();
-  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null });
+  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false });
   ui.toasts.length = 0;
   ui.noticeQueue.length = 0;
   noticeEl.hidden = true;
@@ -343,13 +350,7 @@ function continueDay() {
   hud.hideSummary();
   advanceDay(state);
   // §2：每天結算之後自動存檔（新的一天 14:00）
-  if (!state.finished) {
-    const r = saveGame(storage, state);
-    if (!r.ok && !ui.saveWarned) {
-      ui.saveWarned = true;
-      toast('沒辦法存檔（瀏覽器不允許），這一局不會自動存檔。', 4000);
-    }
-  }
+  const saved = state.finished ? { ok: true } : saveGame(storage, state);
   openBlockingScreen();
   if (ui.modal) return;
   ui.anim = null;
@@ -357,6 +358,11 @@ function continueDay() {
   ui.toast = null;
   ui.toasts.length = 0;
   floaters.clear();
+  // 提示要在清掉之後才排進去
+  if (!saved.ok && !ui.saveWarned) {
+    ui.saveWarned = true;
+    toast(storage ? '存檔失敗（瀏覽器的儲存空間滿了或不允許寫入），之後會再試。' : '這個瀏覽器不能存檔，這一局不會自動存檔。', 4500);
+  }
 }
 document.getElementById('summary-next').addEventListener('click', e => {
   e.preventDefault();

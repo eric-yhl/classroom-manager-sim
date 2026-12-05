@@ -1,7 +1,7 @@
 // 每週目標、評分、評等、Game Over（設計文件 §8、§9、§12 goals）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, advanceDay, stepGame } from '../src/core/state.js';
+import { createGame, advanceDay, stepGame, advanceGame } from '../src/core/state.js';
 import {
   makeWeekGoals, goalProgress, evaluateWeek, weeklyPoints, computeScore, gradeOf, failStreak,
   finishGame, setTrashStatus, autoCompleteTrash, trashCount, TOTAL_WEEKS,
@@ -248,4 +248,20 @@ test('autoCompleteTrash counts a typhoon trash day and removes the running task'
   assert.equal(trashCount(g.week.goals), 1);
   setTrashStatus(g, 4, 'done');
   assert.equal(autoCompleteTrash(g, 4), false, 'already done stays done');
+});
+
+test('Friday 22:00 with enrolled < 10: the week is evaluated before the game over', () => {
+  const g = createGame({ managerId: 'female', seed: 13 });
+  for (let d = 1; d <= 4; d++) { endDay(g); advanceDay(g); }
+  advanceGame(g, 21 * 60 + 55 - g.clock.minute);
+  assert.equal(g.clock.minute, 21 * 60 + 55);
+  // 最後 5 分鐘：在籍掉到 9 人（例如對話框的選項讓學生休會），下一步就是 22:00
+  for (const st of g.students.filter(s => s.status === 'enrolled').slice(0, enrolledCount(g) - 9)) withdraw(g, st);
+  const ev = advanceGame(g, 5);
+  assert.equal(g.clock.ended, true);
+  assert.equal(g.finished, true);
+  assert.equal(g.ending.reason, 'enrolled');
+  assert.ok(ev.some(e => e.type === 'gameOver'));
+  assert.equal(g.goalHistory.length, 1, 'week 1 evaluated and in the stats');
+  assert.equal(g.ending.score.weekly, g.goalHistory[0].points);
 });

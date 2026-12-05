@@ -149,15 +149,15 @@ function subStep(state, minutes, events, checkpoint) {
     state.npcs = [];
     state.today.ended = true;
   }
+  // 週五 22:00：先評價這一週（就算同時提早結束，最後一週也算進統計）
+  if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {
+    events.push({ type: 'weekEvaluated', record: evaluateWeek(state) });
+  }
   // 在籍低於 10 人：隨時檢查，立刻提早結束（§9）
   const reason = gameOverReason(state);
   if (reason) {
     finishGame(state, 'gameover', reason);
     events.push({ type: 'gameOver', reason });
-    return;
-  }
-  if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {
-    events.push({ type: 'weekEvaluated', record: evaluateWeek(state) }); // 週五 22:00
   }
 }
 

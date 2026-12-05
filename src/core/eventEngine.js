@@ -573,11 +573,12 @@ export function refreshInspectionTrash(state) {
   if (ok) ins.flags.trash = true;
 }
 
-// 教室長手上提著幾袋垃圾（畫面用）
+// 教室長手上提著幾袋垃圾（畫面用）：只算今天收的（隔天的訪查準備任務還開著，但垃圾袋晚上已經放下了）
 export function carriedBags(state) {
+  const today = absMinute(state.clock.day, 0);
   let n = 0;
   for (const i of state.events.active) {
-    if (i.defId === 'trashRun' || i.defId === 'prepTrash') n += BINS.filter(b => i.flags[b]).length;
+    if (i.defId === 'trashRun' || i.defId === 'prepTrash') n += BINS.filter(b => i.flags[b] && (state.bins?.[b] ?? -1) >= today).length;
   }
   return Math.min(2, n);
 }
@@ -884,10 +885,12 @@ function inspectionTick(state, minute, out) {
   if (!ins) return;
   const C = CONFIG.inspection;
   if (!ins.trashSpawned && nowAbs(state) >= absMinute(ins.announcedDay, C.trashFrom) && nowAbs(state) < absMinute(ins.day, ins.minute)) {
-    ins.trashSpawned = true;
-    // 訪查前一天剛好是倒垃圾日：倒垃圾就同時滿足，不另外產生整理任務（§7.2）
-    if (!isTrashDay(ins.announcedDay) && !ins.flags.trash) {
-      createInstance(state, 'prepTrash', {}, { deadlineAbs: absMinute(ins.day, ins.minute), out });
+    // 訪查前一天剛好是倒垃圾日：倒垃圾就同時滿足，不另外產生整理任務（§7.2）；
+    // 倒垃圾還在進行就先等，沒趕上（或停課自動完成、沒清垃圾桶）才補一個整理任務，讓垃圾旗標還拿得到
+    const rec = isTrashDay(ins.announcedDay) ? trashRecord(state, ins.announcedDay) : null;
+    if (rec?.status !== 'pending') {
+      ins.trashSpawned = true;
+      if (!ins.flags.trash) createInstance(state, 'prepTrash', {}, { deadlineAbs: absMinute(ins.day, ins.minute), out });
     }
   }
   if (ins.status === 'scheduled' && state.clock.day === ins.day && minute >= ins.minute) {

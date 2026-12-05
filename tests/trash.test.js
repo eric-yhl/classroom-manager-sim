@@ -172,3 +172,35 @@ test('bins emptied before 19:00 of the announcement day do not count', () => {
   choose(g, spawnEvent(g, 'A1').id, 0);
   assert.equal(g.inspection.flags.trash, false);
 });
+
+test('A1 announced on a trash day while the run is pending, then the run fails → prepTrash still spawns', () => {
+  const g = createGame({ managerId: 'female', seed: 39 });
+  toDay(g, 2);
+  toMinute(g, hm(19, 5));
+  assert.ok(run(g));
+  g.events.active = g.events.active.filter(i => i.kind === 'task');
+  choose(g, spawnEvent(g, 'A1').id, 0);
+  free(g);
+  toMinute(g, hm(19, 20));
+  assert.ok(!g.events.active.some(i => i.defId === 'prepTrash'), 'not while the trash run can still do it');
+  toMinute(g, hm(19, 35));
+  assert.equal(g.week.goals.trash[2].status, 'failed');
+  const p = g.events.active.find(i => i.defId === 'prepTrash');
+  assert.ok(p, 'the trash flag stays earnable');
+  assert.equal(p.deadlineAbs, absMinute(3, g.inspection.minute));
+});
+
+test('carried bags do not survive the night (prepTrash half done)', () => {
+  const g = createGame({ managerId: 'female', seed: 40 });
+  toMinute(g, hm(15));
+  g.events.active = g.events.active.filter(i => i.kind === 'task');
+  choose(g, spawnEvent(g, 'A1').id, 0);
+  free(g);
+  toMinute(g, hm(19));
+  const p = g.events.active.find(i => i.defId === 'prepTrash');
+  choose(g, p.id, 0); free(g);
+  assert.equal(carriedBags(g), 1);
+  toDay(g, 2);
+  assert.ok(g.events.active.includes(p), 'task still open until the inspection');
+  assert.equal(carriedBags(g), 0, 'the bag was put down overnight');
+});

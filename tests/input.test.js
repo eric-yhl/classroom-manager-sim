@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keyToDir, isInteractKey, createInput } from '../src/input.js';
+import { keyToDir, isInteractKey, createInput, isControlTarget } from '../src/input.js';
 
 test('arrow keys and WASD map to directions', () => {
   assert.equal(keyToDir('ArrowUp'), 'up');
@@ -176,4 +176,54 @@ test('capture takes keys first (dialog open): no movement, no interact, held key
   input.setCapture(null);
   fakeKey(t, 'keydown', 'ArrowUp');
   assert.equal(input.currentDir(), 'up');
+});
+
+// 事件的 target 是頁面上的按鈕（例如結局畫面的「再玩一次」）：不能吃掉空白鍵／Enter，讓瀏覽器按下按鈕
+function keyOn(t, code, tagName) {
+  const e = new Event('keydown', { cancelable: true });
+  e.code = code;
+  Object.defineProperty(e, 'target', { value: { tagName } });
+  t.dispatchEvent(e);
+  return e;
+}
+
+test('interact keys on a focused button/input are left to the browser (not swallowed, no interact)', () => {
+  const t = new EventTarget();
+  const input = createInput(t);
+  let interacted = 0;
+  input.onInteract(() => interacted++);
+  for (const tag of ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'A']) {
+    for (const code of ['Space', 'Enter', 'KeyE']) {
+      const e = keyOn(t, code, tag);
+      assert.equal(e.defaultPrevented, false, `${tag} ${code}`);
+    }
+  }
+  assert.equal(interacted, 0);
+  const e = keyOn(t, 'Space', 'CANVAS');
+  assert.equal(e.defaultPrevented, true);
+  assert.equal(interacted, 1);
+  // L 在按鈕上也不攔
+  let labels = 0;
+  input.onToggleLabels(() => labels++);
+  keyOn(t, 'KeyL', 'BUTTON');
+  assert.equal(labels, 0);
+});
+
+test('isControlTarget recognises form controls', () => {
+  assert.equal(isControlTarget({ target: { tagName: 'BUTTON' } }), true);
+  assert.equal(isControlTarget({ target: { tagName: 'DIV', isContentEditable: true } }), true);
+  assert.equal(isControlTarget({ target: { tagName: 'CANVAS' } }), false);
+  assert.equal(isControlTarget({ target: null }), false);
+});
+
+test('a focused button wins over the dialog capture for Space/Enter', () => {
+  const t = new EventTarget();
+  const input = createInput(t);
+  let captured = 0;
+  input.setCapture(() => { captured++; return true; });
+  const e = keyOn(t, 'Enter', 'BUTTON');
+  assert.equal(captured, 0);
+  assert.equal(e.defaultPrevented, false);
+  keyOn(t, 'ArrowDown', 'BUTTON');
+  assert.equal(captured, 1, 'arrow keys still go to the dialog');
 });

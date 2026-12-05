@@ -17,6 +17,13 @@ export function isInteractKey(code) {
   return code === 'Space' || code === 'KeyE' || code === 'Enter';
 }
 
+// 按鍵發生在頁面上的表單元件（按鈕、輸入框）：交給瀏覽器（例如空白鍵按下「再玩一次」），遊戲不處理
+const CONTROL_TAGS = new Set(['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT', 'A']);
+export function isControlTarget(e) {
+  const t = e?.target;
+  return !!t && (CONTROL_TAGS.has(t.tagName) || t.isContentEditable === true);
+}
+
 // target 預設是 window；測試時傳入 EventTarget
 export function createInput(target = globalThis.window, { isActive = () => true } = {}) {
   const held = [];
@@ -27,6 +34,8 @@ export function createInput(target = globalThis.window, { isActive = () => true 
 
   target.addEventListener('keydown', e => {
     if (!isActive() || e.ctrlKey || e.metaKey || e.altKey) return;
+    // 焦點在按鈕上：空白鍵／Enter／E、L 都留給瀏覽器（方向鍵照樣走路）
+    if (!keyToDir(e.code) && isControlTarget(e)) return;
     if (capture && capture(e)) {
       e.preventDefault?.();
       held.length = 0; // 對話框打開前按住的方向鍵不要繼續走
