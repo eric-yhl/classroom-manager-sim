@@ -23,9 +23,16 @@ export function createInput(target = globalThis.window, { isActive = () => true 
   const listeners = new Set();
   const labelListeners = new Set();
   let pressed = null;
+  let capture = null; // 對話框開著時：先交給它（方向鍵改成選選項），回傳 true 表示吃掉這個鍵
 
   target.addEventListener('keydown', e => {
     if (!isActive() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (capture && capture(e)) {
+      e.preventDefault?.();
+      held.length = 0; // 對話框打開前按住的方向鍵不要繼續走
+      pressed = null;
+      return;
+    }
     const dir = keyToDir(e.code);
     if (dir) {
       e.preventDefault?.();
@@ -52,5 +59,6 @@ export function createInput(target = globalThis.window, { isActive = () => true 
     onInteract: fn => listeners.add(fn),
     onToggleLabels: fn => labelListeners.add(fn),
     consumePressed: () => { const d = pressed; pressed = null; return d; },
+    setCapture: fn => { capture = fn; },
   };
 }

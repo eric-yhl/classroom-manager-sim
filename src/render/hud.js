@@ -2,6 +2,7 @@
 import { CONFIG } from '../data/config.js';
 import { clockInfo, formatTime, isLastDay, weekdayIndexOf } from '../core/clock.js';
 import { enrolledCount } from '../core/students.js';
+import { stepLocation } from '../core/eventEngine.js';
 
 const SLOTS = CONFIG.time.slots;
 
@@ -25,7 +26,7 @@ export function createHud(doc = document) {
   const $ = id => doc.getElementById(id);
   const fields = {
     floor: $('floor-label'), day: $('hud-day'), clock: $('hud-clock'), slot: $('hud-slot'),
-    enrolled: $('hud-enrolled'), weekly: $('hud-weekly'),
+    enrolled: $('hud-enrolled'), weekly: $('hud-weekly'), interviews: $('hud-interviews'), offfloor: $('offfloor'),
   };
   const last = {};
   const set = (k, v) => {
@@ -53,6 +54,20 @@ export function createHud(doc = document) {
       }
       set('enrolled', `在籍 ${enrolledCount(state)} 人`);
       set('weekly', `本週回數 ${state.week.sessionsAttended}`);
+      set('interviews', `面談 ${state.week.interviewsDone}`);
+      // 另一層樓的事件（§10）
+      let other = 0;
+      for (const inst of state.events.active) {
+        if (inst.ephemeral) continue;
+        const f = stepLocation(state, inst).floor;
+        if (f && f !== floor) other += 1;
+      }
+      const off = other ? (floor === 1 ? `⬆ 2F 有事件 (${other})` : `⬇ 1F 有事件 (${other})`) : '';
+      set('offfloor', off);
+      if (last.offShown !== !!other) {
+        last.offShown = !!other;
+        fields.offfloor.hidden = !other;
+      }
     },
 
     showSummary(state) {
@@ -62,7 +77,9 @@ export function createHud(doc = document) {
       summaryBody.replaceChildren();
       const kpis = el('div', 'kpis');
       for (const [label, value] of [['今日到課', `${st.attended} 堂`], ['本週回數', `${state.week.sessionsAttended}`],
-        ['在籍', `${enrolledCount(state)} 人`]]) {
+        ['在籍', `${enrolledCount(state)} 人`], ['本週面談', `${state.week.interviewsDone} 次`],
+        ['今日事件', `${state.events.history.filter(h => h.day === i.day && h.kind === 'event').length} 件`],
+        ['新入會', `${(st.enrolled ?? []).length} 人`]]) {
         const k = el('div', 'kpi');
         k.append(el('span', 'kpi-label', label), el('strong', null, value));
         kpis.append(k);
@@ -87,6 +104,20 @@ export function createHud(doc = document) {
       summaryBody.append(el('h3', null, '休會'));
       summaryBody.append(el('p', st.withdrawals.length ? 'bad' : 'muted',
         st.withdrawals.length ? st.withdrawals.map(w => w.name).join('、') : '沒有學生休會。'));
+      const todays = state.events.history.filter(h => h.day === i.day && h.text);
+      if (todays.length) {
+        summaryBody.append(el('h3', null, '今天處理的事'));
+        const ul = el('ul', 'eventlist');
+        for (const h of todays.slice(0, 8)) {
+          const li = el('li', `h-${h.outcome}`);
+          li.append(el('span', 'who', h.title), el('span', 'val', h.text));
+          ul.append(li);
+        }
+        summaryBody.append(ul);
+      }
+      if (state.inspection) {
+        summaryBody.append(el('p', 'warn', `第${state.inspection.day}天 ${formatTime(state.inspection.minute)} 教育局訪查！`));
+      }
       if (st.meetings.length) {
         summaryBody.append(el('h3', null, '需要聯絡家長面談'));
         summaryBody.append(el('p', 'warn', st.meetings.map(m => m.name).join('、')));

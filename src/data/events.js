@@ -48,7 +48,7 @@ export const EVENTS = [
         location: { kind: 'floor', target: 2 },
         text: '站在 2F 座位區前面，你清了清喉嚨。學生們抬頭看你，眼神寫著「教室長會教數學嗎？」',
         choices: [
-          { text: '坐鎮 2F 顧班（40 分鐘）', costMinutes: 40, effects: { capacityBonus: 4 }, busyText: '顧班中',
+          { text: '坐鎮 2F 顧班', costMinutes: 40, effects: { capacityBonus: 4 }, busyText: '顧班中',
             result: '你顧得有模有樣，還順便改了三份考卷。' },
         ],
       },
@@ -69,7 +69,7 @@ export const EVENTS = [
         location: { kind: 'tile', target: 'meetingTable' },
         text: '應徵者{applicant}坐在面談桌，遞上履歷：「我教過三年國中數學，也會用影印機喔！」',
         choices: [
-          { text: '仔細面試（20 分）', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
+          { text: '仔細面試', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
             onSuccess: { effects: { flag: 'goodHire', npcGoto: 'floor2Front' }, next: 'demo', text: '對答如流，還問了班上學生的程度。是個好老師！' },
             onFail: { effects: { npcGoto: 'floor2Front' }, next: 'demo', text: '面試到一半，他的手機響了三次……' } },
           { text: '看起來很順眼，直接上樓試教', costMinutes: 3, effects: { npcGoto: 'floor2Front' }, next: 'demo',
@@ -266,10 +266,10 @@ export const EVENTS = [
         location: { kind: 'tile', target: 'meetingTable' },
         text: '家長在面談桌坐下，從包包拿出一疊考卷：「你看，這題他明明會……」',
         choices: [
-          { text: '好好面談（20 分）', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
+          { text: '好好面談', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
             onSuccess: { effects: { targetSatisfaction: 12, interviewsDone: 1, meetingResolved: true }, text: '聊完家長鬆了一口氣：「有你們在我就放心了。」' },
             onFail: { effects: { interviewsDone: 1, targetSatisfaction: -2 }, text: '家長點點頭，但看起來還是不太放心。' } },
-          { text: '快速聊一下（8 分）', costMinutes: 8, tags: ['interview'], roll: { base: 0.35, tag: 'interview' },
+          { text: '快速聊一下', costMinutes: 8, tags: ['interview'], roll: { base: 0.35, tag: 'interview' },
             onSuccess: { effects: { targetSatisfaction: 6, interviewsDone: 1 }, text: '簡短有力，家長滿意地離開。' },
             onFail: { effects: { interviewsDone: 1 }, text: '「就這樣？」家長拿起包包。' } },
         ],

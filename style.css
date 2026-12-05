@@ -78,3 +78,60 @@ canvas { image-rendering: pixelated; }
 #summary-next:hover, #summary-next:focus-visible { background: #6d4b3d; outline: 3px solid var(--accent); }
 .hint { opacity: .6; font-size: 13px; }
 @media (max-width: 1100px) { .hint { display: none; } }
+
+/* ───────── Phase C：事件 ───────── */
+.offfloor { animation: offfloor-pulse 1s ease-in-out infinite alternate; }
+@keyframes offfloor-pulse { from { opacity: 1; } to { opacity: .55; } }
+
+/* 對話框：舞台下方，像素風雙框 */
+.dialog { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: min(620px, calc(100% - 16px));
+  background: #fff3d6; color: #4a3428; border: 3px solid #4a3428; border-radius: 0; z-index: 5;
+  box-shadow: 0 0 0 3px #fff3d6, 0 0 0 6px #4a3428, 0 10px 24px rgba(0,0,0,.45); padding: 10px 14px 8px;
+  font-size: 15px; line-height: 1.5; image-rendering: pixelated; }
+.dialog[hidden] { display: none; }
+.dialog.task { background: #eaf6ff; box-shadow: 0 0 0 3px #eaf6ff, 0 0 0 6px #243a52, 0 10px 24px rgba(0,0,0,.45); border-color: #243a52; color: #243a52; }
+.dlg-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+.dlg-title { font-weight: bold; font-size: 17px; }
+.dlg-timer { margin-left: auto; font: bold 14px/1 ui-monospace, Consolas, monospace; color: #c0392b; white-space: nowrap; }
+.dlg-text { margin: 0 0 6px; }
+.dlg-choices { list-style: none; margin: 0; padding: 0; max-height: 210px; overflow-y: auto; }
+.dlg-choice { display: flex; gap: 8px; align-items: baseline; padding: 3px 8px; cursor: pointer; border: 2px solid transparent; }
+.dlg-choice.sel { background: #4a3428; color: #fff8ec; }
+.dialog.task .dlg-choice.sel { background: #243a52; }
+.dlg-choice.sel::before { content: '▶'; font-size: 11px; margin-left: -4px; }
+.dlg-choice.disabled { opacity: .45; cursor: default; }
+.dlg-num { font: bold 13px/1 ui-monospace, Consolas, monospace; opacity: .7; min-width: 1em; }
+.dlg-label { flex: 1; }
+.dlg-meta { font-size: 12px; opacity: .75; white-space: nowrap; }
+.dlg-help { margin-top: 4px; font-size: 11px; opacity: .55; text-align: right; }
+
+/* 事件紀錄面板（右上，可收合） */
+.eventlog { position: absolute; left: 0; top: 0; width: 230px; z-index: 4; font-size: 12px; line-height: 1.35;
+  background: rgba(30, 24, 36, .82); color: #f4efe6; border: 2px solid #5a5468; }
+.log-head { display: flex; width: 100%; align-items: center; gap: 6px; padding: 3px 8px; font: inherit; font-weight: bold;
+  color: inherit; background: #3a3645; border: none; cursor: pointer; text-align: left; }
+.log-count { background: #5a5468; padding: 0 6px; border-radius: 8px; }
+.eventlog.has-events .log-count { background: #d6334f; }
+.log-caret { margin-left: auto; transition: transform .15s; }
+.eventlog.collapsed .log-caret { transform: rotate(-90deg); }
+.eventlog.collapsed .log-body { display: none; }
+.log-body ul { list-style: none; margin: 0; padding: 4px 6px; }
+.log-active li { display: grid; grid-template-columns: 1fr auto; gap: 0 6px; padding: 2px 0 2px 6px; border-left: 3px solid #ff5a5a; margin-bottom: 2px; }
+.log-active li.task { border-left-color: #4fb0ff; }
+.log-active li.urgent .log-left { color: #ffde59; font-weight: bold; }
+.log-active li.empty { border-left-color: transparent; opacity: .6; }
+.log-active .log-title { font-weight: bold; }
+.log-active .log-loc { grid-column: 1; opacity: .7; }
+.log-active .log-left { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-family: ui-monospace, Consolas, monospace; }
+.log-hist { border-top: 1px dashed #5a5468; }
+.log-hist li { display: flex; gap: 6px; opacity: .8; }
+.log-hist .log-loc { margin-left: auto; opacity: .6; font-family: ui-monospace, Consolas, monospace; }
+.log-hist .h-done .log-out { color: #7dff9a; } .log-hist .h-fail .log-out { color: #ffb36b; } .log-hist .h-timeout .log-out { color: #ff8c8c; }
+#toast { z-index: 6; max-width: calc(100% - 24px); text-align: center; }
+.dialog:not([hidden]) ~ #toast, #toast.above-dialog { bottom: auto; top: 12px; }
+.eventlist { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 3px; }
+.eventlist li { display: grid; grid-template-columns: 9em 1fr; gap: 8px; }
+.eventlist .who { font-weight: bold; }
+.eventlist .h-timeout .who { color: #c0392b; }
+.eventlog:not(.has-events):not(.collapsed) .log-active { display: none; }
+.eventlog.overlay { opacity: .92; }

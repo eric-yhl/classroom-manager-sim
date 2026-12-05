@@ -8,7 +8,7 @@ import { rand } from './rng.js';
 // 事件用的具名地點
 export const SPOTS = {
   door: { floor: 1, x: 3, y: 6 }, // 一進門
-  meetingSeat: { floor: 1, x: 11, y: 0 }, // 面談桌旁（家長、應徵者坐這裡）
+  meetingSeat: { floor: 1, x: 11, y: 2 }, // 面談桌左邊（家長、應徵者坐這裡）
   poster: { floor: 1, x: 3, y: 11 }, // 海報區前面
   inspector: { floor: 1, x: 5, y: 6 },
   floor2Front: { floor: 2, x: 9, y: 3 }, // 2F 座位區前面（試教）

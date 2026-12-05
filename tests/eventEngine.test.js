@@ -361,7 +361,7 @@ test('parent meeting task: call → book today → parent arrives → interview 
   const parent = g.npcs.find(n => n.id === iv.bind.npcId);
   assert.equal(parent.kind, 'visitor');
   advanceGame(g, 15);
-  assert.deepEqual([parent.floor, parent.x, parent.y], [1, 11, 0]);
+  assert.deepEqual([parent.floor, parent.x, parent.y], [1, 11, 2]);
   faceInst(g, iv);
   const r = choose(g, iv.id, 0);
   assert.ok(r.ok);

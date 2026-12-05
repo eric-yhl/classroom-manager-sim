@@ -154,3 +154,26 @@ test('L does nothing while inactive', () => {
   fakeKey(t, 'keydown', 'KeyL');
   assert.equal(n, 0);
 });
+
+test('capture takes keys first (dialog open): no movement, no interact, held keys cleared', () => {
+  const t = new EventTarget();
+  const input = createInput(t);
+  let interacts = 0;
+  input.onInteract(() => { interacts++; });
+  fakeKey(t, 'keydown', 'ArrowLeft');
+  assert.equal(input.currentDir(), 'left');
+  const seen = [];
+  input.setCapture(e => { seen.push(e.code); return true; });
+  fakeKey(t, 'keydown', 'ArrowDown');
+  fakeKey(t, 'keydown', 'Space');
+  assert.deepEqual(seen, ['ArrowDown', 'Space']);
+  assert.equal(input.currentDir(), null);
+  assert.equal(input.consumePressed(), null);
+  assert.equal(interacts, 0);
+  input.setCapture(e => e.code === 'Digit1'); // 只吃部分按鍵
+  fakeKey(t, 'keydown', 'Space');
+  assert.equal(interacts, 1);
+  input.setCapture(null);
+  fakeKey(t, 'keydown', 'ArrowUp');
+  assert.equal(input.currentDir(), 'up');
+});

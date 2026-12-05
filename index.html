@@ -34,10 +34,11 @@
         <span id="hud-slot" class="hud-slot"></span>
         <span id="hud-enrolled" class="hud-stat"></span>
         <span id="hud-weekly" class="hud-stat"></span>
+        <span id="hud-interviews" class="hud-stat"></span>
         <span id="hud-speed" class="hud-speed" title="除錯用時間倍率（網址參數 speed）" hidden></span>
         <span id="offfloor" class="offfloor" hidden>⬆ 2F 有事件</span>
         <span class="spacer"></span>
-        <span class="hint">方向鍵／WASD 移動・空白鍵／E 互動</span>
+        <span class="hint">方向鍵／WASD 移動・空白鍵／E 互動・J 事件紀錄</span>
         <button id="labels-btn" type="button" aria-pressed="false" title="方向鍵／WASD 移動・空白鍵／E 互動">顯示標籤（L）</button>
       </div>
       <div class="stage">
@@ -46,7 +47,20 @@
           <div id="labels" aria-hidden="true"></div>
           <div id="floaters" aria-hidden="true"></div>
           <div id="toast" hidden></div>
+          <div id="dialog" class="dialog" role="dialog" aria-live="polite" hidden>
+            <div class="dlg-head"><span class="dlg-title"></span><span class="dlg-timer"></span></div>
+            <p class="dlg-text"></p>
+            <ol class="dlg-choices"></ol>
+            <div class="dlg-help">↑↓ 選擇・空白鍵／Enter 確定・1–9 直接選・Esc 離開</div>
+          </div>
         </div>
+        <aside id="eventlog" class="eventlog" aria-label="事件紀錄">
+          <button class="log-head" type="button" title="事件紀錄（J）">事件 <span class="log-count">0</span><span class="log-caret">▾</span></button>
+          <div class="log-body">
+            <ul class="log-active"></ul>
+            <ul class="log-hist"></ul>
+          </div>
+        </aside>
       </div>
       <div id="summary" class="modal" role="dialog" aria-modal="true" aria-labelledby="summary-title" hidden>
         <div class="panel">

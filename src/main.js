@@ -14,6 +14,13 @@ import { createLabelLayer } from './render/labels.js';
 import { npcEntities, drawHearts } from './render/npcs.js';
 import { createFloaterLayer } from './render/floaters.js';
 import { createHud } from './render/hud.js';
+import { createDialog } from './render/dialog.js';
+import { createEventLog, deadlineText } from './render/eventLog.js';
+import { drawEventMarkers, drawBusyBar } from './render/eventMarkers.js';
+import {
+  eventAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
+  bookableStudents, startTask, spawnEvent, DEFS,
+} from './core/eventEngine.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -24,6 +31,8 @@ const LOGICAL_H = MAP_H * TILE_PX + TOP_MARGIN;
 const params = new URLSearchParams(location.search);
 const SPEED = Math.min(200, Math.max(0.1, Number(params.get('speed')) || 1));
 const SEED = Number.parseInt(params.get('seed'), 10) || (Date.now() >>> 0);
+// ?debugEvent=S1,A1：條件符合時強制產生這些事件（每一格重試，直到成功）
+const DEBUG_EVENTS = (params.get('debugEvent') ?? '').split(',').map(x => x.trim()).filter(id => DEFS.has(id));
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -34,6 +43,7 @@ const labelLayer = createLabelLayer(document.getElementById('labels'), { tilePx:
 const floaters = createFloaterLayer(document.getElementById('floaters'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
 const hud = createHud();
 const toastEl = document.getElementById('toast');
+const logEl = document.getElementById('eventlog');
 if (SPEED !== 1) {
   const badge = document.getElementById('hud-speed');
   badge.textContent = `×${SPEED}`;
@@ -43,7 +53,12 @@ if (SPEED !== 1) {
 let state = null;   // 遊戲狀態（可序列化，core/state.js）
 let manager = null; // 角色資料（含像素圖），不存進狀態
 // 只跟畫面有關、不存檔的東西：玩家走路補間、提示、對話框
-const ui = { anim: null, toast: null, stairLock: null, modal: null, lastNow: null };
+const ui = {
+  anim: null, toast: null, toasts: [], stairLock: null, modal: null, lastNow: null,
+  dialog: null, // { type: 'event', instId } | { type: 'phone' } | { type: 'students' }
+  debugQueue: [...DEBUG_EVENTS],
+  speed: SPEED, // 除錯時可以用 __game.setSpeed 改
+};
 // 會讓遊戲時間暫停的「擋住整個畫面」的頁面。
 // 注意：事件的對話框（之後的階段）不可以放進來——設計文件 §3：對話框開啟時時鐘不暫停。
 const PAUSING_SCREENS = new Set(['summary', 'final', 'title']);
@@ -54,6 +69,12 @@ let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
 let screenSize = { w: 0, h: 0 }; // 畫面的 CSS 大小
 let lastToastText = null;
 const input = createInput(window, { isActive: () => state !== null });
+const dialog = createDialog(document.getElementById('dialog'), { onPick: i => pickChoice(i) });
+const eventLog = createEventLog(document.getElementById('eventlog'));
+input.setCapture(e => dialogKey(e));
+window.addEventListener('keydown', e => {
+  if (state && !dialog.open && e.code === 'KeyJ' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) eventLog.toggle();
+});
 
 // 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
 function layout() {
@@ -74,6 +95,14 @@ function layout() {
   screenEl.style.height = `${r.cssH}px`;
   screenEl.style.left = `${r.left}px`;
   screenEl.style.top = `${r.top}px`;
+  // 事件紀錄：地圖右邊有空間就放在旁邊，不然疊在地圖右上角
+  const space = box.width - (r.left + r.cssW) - 16;
+  const outside = space >= 176;
+  const logW = outside ? Math.min(240, space) : 220;
+  logEl.style.width = `${logW}px`;
+  logEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - logW - 6}px`;
+  logEl.style.top = `${outside ? r.top : r.top + 6}px`;
+  logEl.classList.toggle('overlay', !outside);
 }
 new ResizeObserver(layout).observe(stageEl);
 window.addEventListener('resize', layout);
@@ -140,6 +169,7 @@ function continueDay() {
   ui.anim = null;
   ui.stairLock = null;
   ui.toast = null;
+  ui.toasts.length = 0;
   floaters.clear();
 }
 document.getElementById('summary-next').addEventListener('click', e => {
@@ -153,21 +183,169 @@ input.onInteract(() => {
     continueDay();
     return;
   }
-  if (ui.modal) return;
+  if (ui.modal || dialog.open) return;
+  if (isBusy(state)) {
+    toast(`${state.player.busyLabel ?? '處理中'}……`, 1200);
+    return;
+  }
+  const inst = eventAt(state, state.player);
+  if (inst) {
+    openEventDialog(inst);
+    return;
+  }
   const t = interactTarget(state.player);
-  ui.toast = {
-    text: t ? `${t.name}（${t.floor}F）` : '這裡沒有東西',
-    until: performance.now() + 1500,
-  };
+  if (t?.id === 'phone') {
+    openPhoneMenu();
+    return;
+  }
+  toast(t ? `${t.name}（${t.floor}F）` : '這裡沒有東西', 1500);
 });
+
+// ───────── 提示（排隊顯示） ─────────
+function toast(text, ms = 2200) {
+  if (!text) return;
+  const now = performance.now();
+  if (ui.toast && now < ui.toast.until && ui.toasts.length < 4) ui.toasts.push({ text, ms, at: now });
+  else ui.toast = { text, until: now + ms };
+}
+
+// ───────── 對話框（不暫停時鐘） ─────────
+function choiceMeta(c) {
+  const parts = [];
+  if (c.cost > 0) parts.push(`${Math.round(c.cost)} 分`);
+  if (c.roll != null) parts.push(`成功率 ${Math.round(c.roll * 100)}%`);
+  return parts.length ? `〔${parts.join('・')}〕` : '';
+}
+
+const timerText = inst => deadlineText(state, inst, '剩 ');
+
+function openEventDialog(inst) {
+  ui.dialog = { type: 'event', instId: inst.id };
+  showEventDialog(inst);
+}
+
+function showEventDialog(inst) {
+  dialog.show({
+    key: `${inst.id}:${inst.step}`,
+    kind: inst.kind,
+    title: titleOf(state, inst),
+    text: stepText(state, inst),
+    timer: timerText(inst),
+    choices: availableChoices(state, inst).map(c => ({ text: c.text, meta: choiceMeta(c), index: c.index })),
+  });
+}
+
+function openPhoneMenu() {
+  ui.dialog = { type: 'phone' };
+  dialog.show({
+    key: 'phone', kind: 'task', title: '電話', text: '拿起話筒。要打給誰呢？',
+    choices: [{ text: '約家長面談（學生清單）' }, { text: '放下話筒' }],
+  });
+}
+
+function openStudentList() {
+  ui.dialog = { type: 'students' };
+  const list = bookableStudents(state);
+  dialog.show({
+    key: 'students', kind: 'task', title: '約家長面談',
+    text: list.length ? '選一位學生（滿意度低的在前面），約在今天或明天 14:00–16:30。' : '所有學生的家長都已經約好了。',
+    choices: [
+      ...list.map(st => ({ text: st.name, meta: `滿意度 ${st.satisfaction}%${st.meetingPending ? '・需要面談' : ''}`, studentId: st.id })),
+      { text: '返回' },
+    ],
+  });
+}
+
+function closeDialog() {
+  if (ui.dialog?.type === 'event') cancelEvent(state, ui.dialog.instId); // 只有玩家自己開的預約會被取消
+  ui.dialog = null;
+  dialog.close();
+}
+
+function pickChoice(i) {
+  const d = ui.dialog;
+  const m = dialog.model;
+  if (!d || !m) return;
+  if (d.type === 'phone') {
+    if (i === 0) openStudentList();
+    else closeDialog();
+    return;
+  }
+  if (d.type === 'students') {
+    const c = m.choices[i];
+    if (c.studentId == null) openPhoneMenu();
+    else openEventDialog(startTask(state, 'meetingBook', { studentId: c.studentId }));
+    return;
+  }
+  const inst = state.events.active.find(x => x.id === d.instId);
+  if (!inst) {
+    closeDialog();
+    return;
+  }
+  const r = choose(state, inst.id, m.choices[i].index);
+  if (!r.ok) {
+    if (r.reason === 'busy') toast('還在忙，等一下……', 1200);
+    return;
+  }
+  handleEvents(r.out);
+  if (r.text) toast(r.text, 3200);
+  // 還有下一步、還在同一個地方、也不用忙 → 對話框繼續；不然關掉
+  const still = state.events.active.find(x => x.id === inst.id);
+  if (still && !isBusy(state) && playerMatches(state, still, state.player)) {
+    showEventDialog(still);
+  } else {
+    ui.dialog = null;
+    dialog.close();
+  }
+}
+
+// 對話框開著時的按鍵（回傳 true = 吃掉：不走路、不觸發互動）
+function dialogKey(e) {
+  if (!dialog.open) return false;
+  const c = e.code;
+  if (c === 'ArrowUp' || c === 'KeyW') dialog.move(-1);
+  else if (c === 'ArrowDown' || c === 'KeyS') dialog.move(1);
+  else if (c === 'ArrowLeft' || c === 'ArrowRight' || c === 'KeyA' || c === 'KeyD') { /* 吃掉，不移動 */ }
+  else if (c === 'Space' || c === 'Enter' || c === 'KeyE') { if (!e.repeat) dialog.confirm(); }
+  else if (/^(Digit|Numpad)[1-9]$/.test(c)) dialog.pick(Number(c.at(-1)) - 1);
+  else if (c === 'Escape' || c === 'Backspace') {
+    if (ui.dialog?.type === 'students') openPhoneMenu();
+    else closeDialog();
+  } else return false;
+  return true;
+}
+
+// 每一格：實例不見了、地點對不上了（例如家長走去面談桌、教室長被移走）→ 關掉；否則更新倒數
+function syncDialog() {
+  const d = ui.dialog;
+  if (!d || d.type !== 'event') return;
+  const inst = state.events.active.find(x => x.id === d.instId);
+  if (!inst || !playerMatches(state, inst, state.player)) {
+    closeDialog();
+    return;
+  }
+  if (dialog.model?.key !== `${inst.id}:${inst.step}`) showEventDialog(inst);
+  else dialog.setTimer(timerText(inst));
+}
 
 function handleEvents(events) {
   for (const e of events) {
     if (e.type === 'satisfaction' && e.floor === state.player.floor) {
       const sign = e.delta >= 0 ? '+' : '';
-      floaters.spawn(`${sign}${e.delta}%`, e.x, e.y - 0.6, cssScale, e.delta >= 0 ? 'up' : 'down');
+      floaters.spawn(`${sign}${e.delta}%`, e.x, e.y - (e.source === 'event' ? 1.1 : 0.6), cssScale, e.delta >= 0 ? 'up' : 'down');
+    } else if (e.type === 'eventTimeout') {
+      toast(`⌛ ${e.title}：${e.text}`, 3600);
+    } else if (e.type === 'eventSpawned' && e.kind === 'event') {
+      toast(`！ ${e.title}`, 2000);
+    } else if (e.type === 'enrolled') {
+      toast(`新生入會：${e.name}！`, 3200);
+    } else if (e.type === 'withdrawn') {
+      toast(`${e.name} 休會了……`, 3200);
+    } else if (e.type === 'notice') {
+      toast(e.text, 3200);
     } else if (e.type === 'dayEnded') {
       ui.anim = null;
+      if (dialog.open) closeDialog();
       openBlockingScreen();
     } else if (e.type === 'npcStuck' && DEBUG) {
       console.info('[debug] NPC 找不到路，原地等待重試', e.id, e.target);
@@ -178,6 +356,10 @@ function handleEvents(events) {
 function updatePlayer(now) {
   if (ui.anim && now >= ui.anim.end) ui.anim = null;
   if (ui.anim || ui.modal) return;
+  if (dialog.open || isBusy(state)) {
+    input.consumePressed(); // 忙的時候按的方向鍵不要留到之後
+    return;
+  }
   const pressed = input.consumePressed();
   const pick = pickMoveDir({ held: input.currentDir(), pressed, stairLock: ui.stairLock });
   ui.stairLock = pick.stairLock;
@@ -209,8 +391,17 @@ function update(now) {
   const dt = ui.lastNow === null ? 0 : now - ui.lastNow;
   ui.lastNow = now;
   // 只有擋住畫面的頁面（結算、結束、標題）或分頁在背景時，遊戲時間才暫停（單一畫面的時間另有上限）
-  if (!PAUSING_SCREENS.has(ui.modal) && !document.hidden) handleEvents(stepGame(state, dt, { speed: SPEED }));
+  if (!PAUSING_SCREENS.has(ui.modal) && !document.hidden) handleEvents(stepGame(state, dt, { speed: ui.speed }));
+  if (ui.debugQueue.length && !ui.modal) {
+    ui.debugQueue = ui.debugQueue.filter(id => {
+      const out = [];
+      const inst = spawnEvent(state, id, { out });
+      if (inst) handleEvents(out);
+      return !inst;
+    });
+  }
   updatePlayer(now);
+  syncDialog();
 }
 
 function playerEntity(now) {
@@ -226,12 +417,19 @@ function playerEntity(now) {
   const px = Math.round(x * TILE_PX);
   const feet = Math.round(y * TILE_PX) + TILE_PX;
   const img = rowsCanvas(manager.sprite, manager.palette);
-  return { kind: 'player', y: feet, z: 2, draw: g => g.drawImage(img, px, feet - img.height - bob) };
+  return {
+    kind: 'player', y: feet, z: 2,
+    draw: g => {
+      g.drawImage(img, px, feet - img.height - bob);
+      drawBusyBar(g, state, px, feet - img.height);
+    },
+  };
 }
 
 // 每一格重複使用的陣列，避免一直配置新的
 const entities = [];
 const seated = [];
+const NO_LABELS = Object.freeze([]);
 
 function render(now) {
   if (!state) return;
@@ -249,10 +447,19 @@ function render(now) {
   entities.push(playerEntity(now));
   drawEntities(ctx, entities);
   drawHearts(ctx, state, seated);
+  drawEventMarkers(ctx, state, p.floor, now);
 
-  labelLayer.update(visibleLabels(p, showAllLabels), cssScale, screenSize);
+  // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
+  labelLayer.update(isBusy(state) ? NO_LABELS : visibleLabels(p, showAllLabels), cssScale, screenSize);
   hud.update(state, p.floor);
+  eventLog.update(state);
 
+  if ((!ui.toast || now >= ui.toast.until) && ui.toasts.length) {
+    while (ui.toasts.length > 1 && now - ui.toasts[0].at > 6000) ui.toasts.shift(); // 排太久的舊提示就跳過
+    const t = ui.toasts.shift();
+    ui.toast = { text: t.text, until: now + t.ms };
+  }
+  toastEl.classList.toggle('above-dialog', dialog.open);
   const toastText = ui.toast && now < ui.toast.until ? ui.toast.text : null;
   if (toastText !== lastToastText) {
     if (toastText === null) {
@@ -275,7 +482,14 @@ function frame(now) {
 document.addEventListener('visibilitychange', () => { ui.lastNow = null; });
 
 // 除錯：?debug=1 時可以從主控台讀遊戲狀態（window.__game.state）
-if (DEBUG) window.__game = { get state() { return state; } };
+if (DEBUG) {
+  window.__game = {
+    get state() { return state; },
+    setSpeed: n => { ui.speed = n; },
+    spawn: id => spawnEvent(state, id, { out: [] })?.id ?? null,
+    interact: () => { const i = eventAt(state, state.player); if (i) openEventDialog(i); return i?.id ?? null; },
+  };
+}
 
 setupSelect();
 requestAnimationFrame(frame);
