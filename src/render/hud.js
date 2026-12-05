@@ -11,6 +11,18 @@ import {
 import { drawEndingScene } from './scenes.js';
 import { missionStatus, nextMissionDay } from '../core/missions.js';
 import { managerTomorrow, managerPresent } from '../core/managerVisit.js';
+import { deadlineLabel } from '../core/missions.js';
+import { nextDayWord } from '../core/clock.js';
+
+// 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
+export function commentRowText(state) {
+  const mg = state.manager;
+  if (!mg) return '';
+  if (mg.status === 'left') return mg.commentText ?? '';
+  if (mg.status === 'visiting') return '經理正在店裡，看到你的補習班撐不下去……評語來不及寫。';
+  if (mg.status === 'cancelled') return '颱風順延，經理這次沒來。';
+  return '經理還沒來查店。';
+}
 
 const MISSION_MAX = CONFIG.score.missionsMax;
 const STATUS_MARK = { done: '✓', failed: '✗', active: '…' };
@@ -274,7 +286,7 @@ export function createHud(doc = document) {
         const ul = el('ul', 'goal-rows');
         for (const h of ms) {
           const li = el('li', h.status === 'done' ? 'met' : null);
-          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : '進行中（明天 22:00 前）';
+          const right = h.status === 'done' ? `+${h.awarded}` : h.status === 'failed' ? `✗ ${h.note ?? ''}` : `進行中（${deadlineLabel(state, h)}）`;
           li.append(el('span', 'g-mark', STATUS_MARK[h.status]), el('span', null, h.title), el('span', 'g-val', right));
           ul.append(li);
         }
@@ -287,7 +299,7 @@ export function createHud(doc = document) {
         summaryBody.append(el('p', mg.comment < 0 ? 'bad' : null, mg.commentText));
       }
       if (managerTomorrow(state)) {
-        summaryBody.append(el('p', 'warn manager-preview', `明天經理要來！（第${mg.day}天 15:00–21:00）事情別放著逾時。`));
+        summaryBody.append(el('p', 'warn manager-preview', `${nextDayWord(i.day)}經理要來！（第${mg.day}天 15:00–21:00）事情別放著逾時。`));
       }
       if (state.inspection) {
         summaryBody.append(el('p', 'warn', `第${state.inspection.day}天 ${formatTime(state.inspection.minute)} 教育局訪查！`));
@@ -371,10 +383,7 @@ export function createHud(doc = document) {
       const mh = state.missions?.history ?? [];
       const doneN = mh.filter(h => h.status === 'done').length;
       row('區管加分任務', `完成 ${doneN}／${mh.length} 項（最多 +${MISSION_MAX}）`, `+${s.missions}`, 'bonus-row');
-      const mg = state.manager;
-      const cmt = mg?.status === 'left' ? mg.commentText
-        : mg?.status === 'cancelled' ? '颱風順延，經理這次沒來。' : '經理還沒來查店。';
-      row('經理評語', cmt, signed(s.comment), 'bonus-row');
+      row('經理評語', commentRowText(state), signed(s.comment), 'bonus-row');
       row('總分', '', String(s.total), 'total');
       finalBody.append(el('h3', null, over ? '目前的統計' : '分數明細'), table);
       if (mh.length) finalBody.append(el('h3', null, '加分任務'), missionHistoryList(state));

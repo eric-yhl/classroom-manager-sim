@@ -14,7 +14,7 @@ import { FLOORS, MAP_W, MAP_H, TILES, ARRIVAL, seats } from '../data/maps.js';
 import { createRng, deriveSeed, rand, chance, pick } from './rng.js';
 import { facingTile } from './movement.js';
 import { npcDrawPos } from './npc.js';
-import { weekdayIndexOf, isLastDay, formatTime, slotAt } from './clock.js';
+import { weekdayIndexOf, isLastDay, formatTime, slotAt, nextDayWord } from './clock.js';
 import {
   studentById, activeSession, addSatisfaction, enrollStudent, canEnroll, addWeeklySession, canAddSession,
   withdraw, rescheduleOverflow, todayLoad, seatSpot, npcId as studentNpcId, inClass, projectedSatisfaction,
@@ -205,7 +205,7 @@ export function bookTimes(state) {
 
 // 下一個工作天怎麼稱呼：週五的下一天是下週一
 export function tomorrowWord(state) {
-  return weekdayIndexOf(state.clock.day) === T.daysPerWeek - 1 ? '下週一' : '明天';
+  return nextDayWord(state.clock.day);
 }
 
 export function fmt(state, inst, text) {
@@ -432,7 +432,7 @@ export const EFFECTS = {
     }
   },
   interviewsDone(ctx, n) {
-    for (let i = 0; i < n; i++) tally(ctx.state, 'interviews');
+    for (let i = 0; i < n; i++) tally(ctx.state, 'interviews', {}, doneAt(ctx.state)); // 面談做完的時間
     ctx.state.week.interviewsDone += n;
     ctx.state.interviewsTotal = (ctx.state.interviewsTotal ?? 0) + n;
   },
@@ -526,7 +526,7 @@ export const EFFECTS = {
     const day = inst.bind.day ?? state.clock.day;
     const minute = doneAt(state) - absMinute(day, 0);
     setTrashStatus(state, day, 'done', minute);
-    tally(state, 'trash', { day, minute }); // M10：親自倒完（停課自動完成不經過這裡）
+    tally(state, 'trash', { day, minute }, doneAt(state)); // M10：親自倒完（停課自動完成不經過這裡）
     ctx.out.push({ type: 'trashDone', day });
   },
   trashFailed(ctx) {
@@ -753,11 +753,12 @@ export function choose(state, instId, index, opts = {}) {
   applyEffects(state, inst, branch?.effects, { soothe, rng, out });
   // M8：成功安撫一位學生（soothe 的選項、擲骰沒失敗、對學生的滿意度效果是正的）
   const satGain = (c.effects?.targetSatisfaction ?? 0) + (branch?.effects?.targetSatisfaction ?? 0);
-  if (soothe && inst.bind.studentId != null && success !== false && satGain > 0) tally(state, 'soothes', { studentId: inst.bind.studentId });
+  if (soothe && inst.bind.studentId != null && success !== false && satGain > 0) tally(state, 'soothes', { studentId: inst.bind.studentId }, doneAt(state));
   purgeWithdrawn(state, out); // 選項的效果讓學生休會了 → 跟他有關的事件收掉
   const text = fmt(state, inst, branch?.text ?? c.result ?? '');
   const next = branch?.next ?? c.next ?? null;
   if (next && state.events.active.includes(inst)) {
+    inst.touched = true; // 玩家已經在處理了（經理不會因為它扣分）
     inst.step = next;
     // 步驟的 advance：條件都成立就直接進到下一步（倒垃圾：兩個垃圾桶都收了 → 門口）
     const adv = stepOf(inst).advance;
@@ -945,8 +946,8 @@ function scheduleInspection(state, out) {
   out.push({
     type: 'notice',
     text: day === state.clock.day + 1
-      ? `明天（第${day}天）${formatTime(C.minute)} 訪查：整理海報區、打掃廁所、19:00 後倒垃圾。`
-      : `第${day}天 ${formatTime(C.minute)} 訪查（明天經理要來，訪查排在後天）：整理海報區、打掃廁所、前一天 19:00 後倒垃圾。`,
+      ? `${tomorrowWord(state)}（第${day}天）${formatTime(C.minute)} 訪查：整理海報區、打掃廁所、19:00 後倒垃圾。`
+      : `第${day}天 ${formatTime(C.minute)} 訪查（${tomorrowWord(state)}經理要來，訪查往後延一天）：整理海報區、打掃廁所、前一天 19:00 後倒垃圾。`,
   });
 }
 

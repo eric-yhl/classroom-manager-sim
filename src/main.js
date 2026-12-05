@@ -26,7 +26,7 @@ import { saveGame, loadGame, savePreview, clearSave, SAVE_ERROR_TEXT } from './c
 import { finishGame } from './core/goals.js';
 import { withdraw } from './core/students.js';
 import { findPath } from './core/pathfind.js';
-import { rantPrompt, answerRant, startManagerDay, MANAGER_NPC_ID } from './core/managerVisit.js';
+import { rantPrompt, answerRant, presentRant, startManagerDay, planManagerVisit, MANAGER_NPC_ID } from './core/managerVisit.js';
 import { npcDrawPos } from './core/npc.js';
 import { RANT_CHOICES, EXCUSES } from './data/manager.js';
 
@@ -508,6 +508,7 @@ function openRantDialog() {
   const r = rantPrompt(state);
   if (!r) return;
   ui.dialog = { type: 'rant', id: r.id };
+  presentRant(state); // 從顯示的這一刻開始算「沒回應」
   dialog.show({
     key: `rant:${r.id}`, kind: 'rant', title: '經理碎碎念',
     text: r.text, timer: '',
@@ -836,7 +837,8 @@ if (DEBUG) {
     // Phase E 驗證用
     mission: id => beginMission(state, id)?.id ?? null,
     managerToday: () => {
-      Object.assign(state.manager, { day: state.clock.day, status: 'scheduled' });
+      state.manager = { ...planManagerVisit(state.seed), day: state.clock.day, plannedDay: state.clock.day };
+      state.bonus.comment = 0;
       return startManagerDay(state)?.id ?? null;
     },
     rantNow: () => { if (state.manager.status === 'visiting') { state.manager.nextRant = state.clock.minute; state.manager.rant = null; } },

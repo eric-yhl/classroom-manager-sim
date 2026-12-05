@@ -64,6 +64,11 @@ export function clockInfo(clock) {
   };
 }
 
+// 下一個工作天怎麼稱呼：週五的下一天是下週一
+export function nextDayWord(day) {
+  return weekdayIndexOf(day) === T.daysPerWeek - 1 ? '下週一' : '明天';
+}
+
 export function isLastDay(clock) {
   return clock.day >= T.totalDays;
 }

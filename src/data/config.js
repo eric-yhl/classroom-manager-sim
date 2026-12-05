@@ -152,8 +152,15 @@ export const CONFIG = {
     sightRadius: 4, // 看得到 4 格內的「！」
     pauseMin: 5, // 走到一個點之後停 5–15 分鐘
     pauseMax: 15,
+    waitGiveUp: 60, // 等了 60 分鐘還等不到（一直在忙、對話框一直沒顯示）就算了，不扣分
+    seenGrace: 10, // 「！」冒出來 10 分鐘以上還沒處理，經理看到才扣分
     seenPenalty: -1,
     timeoutPenalty: -2,
+    listenMood: 1, // 乖乖聽完
+    excuseMood: -1, // 找藉口溜走
+    ignoredMood: -1, // 碎碎念顯示了 10 分鐘沒回應
+    // 經理「看」老師身上的事件時，老師該在的位置（老師走動是外觀亂數，不能用畫面上的位置）
+    teacherSight: { 1: { x: 16, y: 4 }, 2: { x: 9, y: 3 } },
     m11Points: 3,
   },
 

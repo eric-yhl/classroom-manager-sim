@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createGame, advanceDay, advanceGame, stepGame, serialize, deserialize } from '../src/core/state.js';
 import {
   planManagerVisit, postponeForClosure, resolveInspectionClash, managerTomorrow, startManagerDay, answerRant, rantPrompt,
-  managerPos, clampComment, managerTick, MANAGER_NPC_ID,
+  managerPos, clampComment, managerTick, MANAGER_NPC_ID, presentRant,
 } from '../src/core/managerVisit.js';
 import { spawnEvent, createInstance, absMinute, isBusy, choose } from '../src/core/eventEngine.js';
 import { seatSpot, activeSession } from '../src/core/students.js';
@@ -215,6 +215,7 @@ test('rants do not pause the clock, wait while the player is busy, and count as 
   toMinute(g, g.clock.minute + 5, QUIET);
   assert.ok(rantPrompt(g));
   const mood = g.manager.mood;
+  assert.equal(presentRant(g), true); // 畫面打開了對話框，從現在開始算
   toMinute(g, g.clock.minute + M.talkTimeout, QUIET);
   assert.equal(rantPrompt(g), null);
   assert.equal(g.manager.mood, mood - 1);
@@ -238,10 +239,10 @@ test('he notices an active "!" within 4 tiles once (−1); a timeout while prese
   const m11 = g.missions.history.find(h => h.id === 'M11');
   const mood0 = g.manager.mood; // 之前沒理他的碎碎念已經扣過了
   toMinute(g, hm(16, 50), QUIET);
+  assert.equal(g.manager.mood, mood0, `just appeared: ${M.seenGrace} minutes of grace`);
+  toMinute(g, hm(16, 55), QUIET);
   assert.equal(g.manager.mood, mood0 - 1, 'only the near one');
   assert.deepEqual(g.manager.seen, [a.id]);
-  toMinute(g, hm(16, 55), QUIET);
-  assert.equal(g.manager.mood, mood0 - 1, 'once per event');
   assert.equal(m11.status, 'active');
   // S1 15 分鐘逾時（17:00）、S4 25 分鐘（17:10）：每個 −2
   toMinute(g, hm(17), QUIET);
@@ -325,4 +326,105 @@ test('a timeout handled in the same checkpoint he walks in (15:00) is before his
   toMinute(g, hm(15, 10), QUIET);
   assert.equal(g.manager.mood, -2);
   assert.equal(g.missions.history.find(h => h.id === 'M11').status, 'failed');
+});
+
+test('scen A: a rant that reached "talk" but was never shown does not cost mood while the player is busy', () => {
+  const g = visitToday(42);
+  toMinute(g, hm(15), QUIET);
+  const m = g.manager;
+  m.nextRant = g.clock.minute;
+  for (let k = 0; k < 12 && m.rant?.phase !== 'talk'; k++) {
+    const p = managerPos(g);
+    Object.assign(g.player, { floor: p.floor, x: p.x, y: p.y });
+    toMinute(g, g.clock.minute + 5, QUIET);
+  }
+  assert.equal(m.rant.phase, 'talk');
+  // 玩家在別的對話框選了 30 分鐘的事（碎碎念的對話框沒機會顯示）
+  Object.assign(g.player, { busyFrom: g.clock.minute, busyUntil: g.clock.minute + 30, busyLabel: '整理倉庫' });
+  const before = m.mood;
+  toMinute(g, g.clock.minute + 15, QUIET);
+  assert.equal(m.mood, before, 'no penalty while busy');
+  assert.equal(m.rant.phase, 'wait');
+  assert.equal(rantPrompt(g), null);
+  // 忙完 → 又可以念；顯示了但沒回應 10 分鐘才 −1
+  toMinute(g, g.clock.minute + 20, QUIET);
+  assert.ok(rantPrompt(g));
+  toMinute(g, g.clock.minute + M.talkTimeout + 5, QUIET);
+  assert.equal(m.mood, before, 'not shown yet → still no penalty');
+  presentRant(g);
+  toMinute(g, g.clock.minute + M.talkTimeout + 5, QUIET);
+  assert.equal(m.mood, before + M.ignoredMood);
+});
+
+test('a rant that never gets a chance to show is dropped after waitGiveUp without a penalty', () => {
+  const g = visitToday(43);
+  toMinute(g, hm(15), QUIET);
+  const m = g.manager;
+  m.nextRant = g.clock.minute;
+  for (let k = 0; k < 12 && m.rant?.phase !== 'talk'; k++) {
+    const p = managerPos(g);
+    Object.assign(g.player, { floor: p.floor, x: p.x, y: p.y });
+    toMinute(g, g.clock.minute + 5, QUIET);
+  }
+  const before = m.mood;
+  toMinute(g, g.clock.minute + M.waitGiveUp + 5, QUIET);
+  assert.equal(m.rant, null, 'gave up');
+  assert.ok(!m.log.some(l => l.why === '碎碎念沒人理'));
+  assert.ok(m.mood >= before);
+});
+
+test('he ignores events the player is already working on (a later step)', () => {
+  const g = visitToday(44);
+  toMinute(g, hm(16, 45), QUIET);
+  g.manager.nextRant = 1e9;
+  g.manager.pauseUntil = 1e9;
+  const s = g.today.sessions.find(x => activeSession(g, x.studentId));
+  g.manager.leg = { from: { ...seatSpot(s.seat).aisle }, path: [], start: g.clock.minute };
+  const inst = spawnEvent(g, 'S4', { bind: { studentId: s.studentId, seat: s.seat } });
+  choose(g, inst.id, 0); // 去書櫃找備用 → 下一步
+  assert.equal(inst.touched, true);
+  const mood0 = g.manager.mood;
+  toMinute(g, hm(17, 5), QUIET);
+  assert.equal(g.manager.mood, mood0);
+  assert.deepEqual(g.manager.seen, []);
+});
+
+test('scen C: the visit day closes after 14:00 the same day → that M11 is dropped, only one M11 is ever paid', () => {
+  const g = createGame({ managerId: 'male', seed: 43 });
+  g.manager.day = 2;
+  toDay(g, 2);
+  assert.ok(g.missions.history.some(h => h.id === 'M11' && h.day === 2 && h.status === 'active'));
+  postponeForClosure(g, 2);
+  assert.ok(!g.missions.history.some(h => h.id === 'M11' && h.day === 2), 'dropped');
+  assert.equal(g.manager.day, 3);
+  toMinute(g, hm(22));
+  advanceDay(g);
+  toMinute(g, hm(22));
+  const m11 = g.missions.history.filter(h => h.id === 'M11');
+  assert.equal(m11.length, 1);
+  assert.equal(m11[0].day, 3);
+  assert.notEqual(m11[0].status, 'active');
+});
+
+test('Friday: preview says 下週一 (the visit is on Monday)', () => {
+  const g = createGame({ managerId: 'female', seed: 45 });
+  toDay(g, 5);
+  g.manager.day = 6;
+  toMinute(g, hm(22));
+  assert.ok(g.inbox.some(x => x.title === '下週一經理要來'));
+});
+
+test('game over during the visit: comment counts 0 and the ending row explains why', async () => {
+  const { commentRowText } = await import('../src/render/hud.js');
+  const g = visitToday(46);
+  toMinute(g, hm(15, 30), QUIET);
+  g.manager.mood = -2;
+  g.bonus.comment = -2; // 就算有人改了，也不算：只有查完店才算
+  for (const st of g.students.slice(0, 12)) st.status = 'withdrawn';
+  toMinute(g, hm(15, 35), QUIET);
+  assert.equal(g.finished, true);
+  assert.equal(g.manager.status, 'visiting');
+  assert.equal(computeScore(g).comment, 0);
+  assert.equal(g.ending.score.comment, 0);
+  assert.match(commentRowText(g), /經理正在店裡/);
 });

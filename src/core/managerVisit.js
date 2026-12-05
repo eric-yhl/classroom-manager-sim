@@ -16,8 +16,9 @@ import { findPath } from './pathfind.js';
 import { pushInbox } from './goals.js';
 import { seatSpot } from './students.js';
 import { wantsUpstairs } from './teachers.js';
-import { issueManagerMission, missionRecord, completeMission, failMission } from './missions.js';
-import { isBusy, stepOf, stepLocation, rescheduleInspection, managerBlocks } from './eventEngine.js';
+import { issueManagerMission, managerMissionFor, dropManagerMission, completeMission, failMission } from './missions.js';
+import { nextDayWord } from './clock.js';
+import { isBusy, stepOf, stepLocation, rescheduleInspection, managerBlocks, nowAbs } from './eventEngine.js';
 
 const M = CONFIG.manager;
 const T = CONFIG.time;
@@ -52,6 +53,7 @@ export function resolveInspectionClash(state, out = []) {
 export function postponeForClosure(state, day, out = []) {
   const m = state.manager;
   if (!m || m.status !== 'scheduled' || m.day !== day) return false;
+  if (day === state.clock.day) dropManagerMission(state, day); // 今天 14:00 已經發了 M11
   const closed = new Set([...(state.closedDays ?? []), day]);
   let d = day + 1;
   while (closed.has(d)) d += 1;
@@ -157,7 +159,8 @@ function sightTiles(state, inst, minute) {
       const npc = npcById(state, inst.bind.npcId);
       if (!npc) return [];
       if (npc.kind === 'teacher') {
-        return [wantsUpstairs(state.today.staff, npc.ref, minute) ? { floor: 2, x: 9, y: 3 } : { floor: 1, x: 16, y: 4 }];
+        const floor = wantsUpstairs(state.today.staff, npc.ref, minute) ? 2 : 1;
+        return [{ floor, ...M.teacherSight[floor] }];
       }
       return [npc.target ?? { floor: npc.floor, x: npc.x, y: npc.y }];
     }
@@ -173,12 +176,14 @@ function perceive(state, minute, out) {
     if (m.seenTimeouts.includes(t.id)) continue;
     m.seenTimeouts.push(t.id);
     changeMood(state, m, M.timeoutPenalty, '看到事情逾時', out);
-    failMission(state, missionRecord(state, 'M11'), '經理在場時有事情逾時', out);
+    failMission(state, managerMissionFor(state, m.day), '經理在場時有事情逾時', out);
   }
   // 4 格內正在冒「！」的事件、系統任務：每個 −1（同一個只算一次）
   const pos = legPos(m, minute);
+  const graceAbs = nowAbs(state) - M.seenGrace + 1e-9;
   for (const inst of state.events.active) {
     if (inst.ephemeral || inst.kind === 'mission' || m.seen.includes(inst.id)) continue;
+    if (inst.startedAbs > graceAbs || inst.touched) continue; // 剛冒出來來不及處理、或玩家已經在處理了
     if (sightTiles(state, inst, minute).some(t => t.floor === pos.floor && cheb(t, pos) <= M.sightRadius)) {
       m.seen.push(inst.id);
       changeMood(state, m, M.seenPenalty, '看到沒處理的「！」', out);
@@ -201,7 +206,7 @@ function startRant(state, m, minute) {
   const line = pick(rng, free);
   m.usedLines.push(line);
   m.rants += 1;
-  m.rant = { phase: 'approach', started: minute, since: minute, line, target: null };
+  m.rant = { phase: 'approach', started: minute, since: minute, line, target: null, waitStart: null, shownAt: null };
 }
 
 const playerNear = (state, m, minute) => {
@@ -228,6 +233,7 @@ function rantTick(state, m, minute, out) {
       stopHere(state, m, minute);
       r.phase = isBusy(state) ? 'wait' : 'talk';
       r.since = minute;
+      r.waitStart ??= minute;
       return;
     }
     if (minute - r.started >= M.approachGiveUp) {
@@ -240,7 +246,15 @@ function rantTick(state, m, minute, out) {
       r.target = { floor: p.floor, x: p.x, y: p.y };
       walkTo(state, m, r.target, minute, { stopShort: true });
     }
-  } else if (r.phase === 'wait') {
+    return;
+  }
+  // 在旁邊等（教室長在忙，或畫面還沒機會顯示對話框）太久 → 算了，不扣分
+  if (r.shownAt == null && minute - r.waitStart >= M.waitGiveUp) {
+    endRant(state, m, minute);
+    out.push({ type: 'notice', text: '經理等了半天，嘀咕一句「這麼忙啊」，先去別的地方看看。' });
+    return;
+  }
+  if (r.phase === 'wait') {
     if (!playerNear(state, m, minute)) {
       r.phase = 'approach';
       r.target = null;
@@ -248,10 +262,15 @@ function rantTick(state, m, minute, out) {
       r.phase = 'talk';
       r.since = minute;
     }
-  } else if (r.phase === 'talk' && minute - r.since >= M.talkTimeout) {
-    changeMood(state, m, -1, '碎碎念沒人理', out);
-    endRant(state, m, minute);
-    out.push({ type: 'notice', text: '經理：「……你有在聽嗎？」搖搖頭走開了。' });
+  } else if (r.phase === 'talk') {
+    if (isBusy(state)) { // 對話框還沒顯示時玩家去忙別的了 → 回去等
+      r.phase = 'wait';
+      r.shownAt = null;
+    } else if (r.shownAt != null && minute - r.shownAt >= M.talkTimeout) {
+      changeMood(state, m, M.ignoredMood, '碎碎念沒人理', out);
+      endRant(state, m, minute);
+      out.push({ type: 'notice', text: '經理：「……你有在聽嗎？」搖搖頭走開了。' });
+    }
   }
 }
 
@@ -260,6 +279,14 @@ export function rantPrompt(state) {
   const m = state.manager;
   if (m?.status !== 'visiting' || m.rant?.phase !== 'talk') return null;
   return { id: `${state.clock.day}:${m.rants}`, text: RANT_LINES[m.rant.line] };
+}
+
+// 畫面真的把碎碎念的對話框打開了：從這時候開始算「沒回應」的時間
+export function presentRant(state) {
+  const r = state.manager?.rant;
+  if (state.manager?.status !== 'visiting' || r?.phase !== 'talk') return false;
+  r.shownAt ??= state.clock.minute;
+  return true;
 }
 
 // 玩家回應碎碎念：'listen'（原地 5 分鐘，心情 +1）或 'excuse'（不花時間，心情 −1）
@@ -271,10 +298,10 @@ export function answerRant(state, choice) {
   if (choice === 'listen') {
     if (isBusy(state)) return { ok: false, reason: 'busy', out };
     Object.assign(state.player, { busyFrom: minute, busyUntil: minute + M.listenMinutes, busyLabel: '聽經理碎碎念' });
-    changeMood(state, m, +1, '乖乖聽完碎碎念', out);
+    changeMood(state, m, M.listenMood, '乖乖聽完碎碎念', out);
     endRant(state, m, minute, M.listenMinutes);
   } else {
-    changeMood(state, m, -1, '找藉口溜走', out);
+    changeMood(state, m, M.excuseMood, '找藉口溜走', out);
     endRant(state, m, minute);
   }
   return { ok: true, out };
@@ -328,8 +355,8 @@ function leave(state, m, minute, out) {
   m.commentText = commentText(comment);
   state.bonus.comment = comment;
   // M11：在場期間沒有任何逾時
-  const rec = missionRecord(state, 'M11');
-  if (rec) {
+  const rec = managerMissionFor(state, m.day);
+  if (rec?.status === 'active') {
     if (tallyIn(state, 'timeouts', presenceStart(m), m.leftAbs).length) failMission(state, rec, '經理在場時有事情逾時', out);
     else completeMission(state, rec, out, m.leftAbs);
   }
@@ -346,7 +373,8 @@ export function managerTick(state, minute, out = []) {
   // 前一天 22:00：預告（以順延後的日期為準）
   if (minute >= T.dayEnd && managerTomorrow(state) && m.previewDay !== day) {
     m.previewDay = day;
-    pushInbox(state, { from: '區管', title: '明天經理要來', text: `明天（第${m.day}天）15:00–21:00 經理會來店裡巡視。\n事情不要放著逾時，經理都看在眼裡。` });
+    const word = nextDayWord(day);
+    pushInbox(state, { from: '區管', title: `${word}經理要來`, text: `${word}（第${m.day}天）15:00–21:00 經理會來店裡巡視。\n事情不要放著逾時，經理都看在眼裡。` });
   }
   if (m.status === 'scheduled' && m.day === day && minute >= M.arrive && minute < M.leave && !state.clock.ended) arrive(state, m, minute, out);
   if (m.status !== 'visiting') return out;

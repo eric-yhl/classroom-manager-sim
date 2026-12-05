@@ -7,6 +7,7 @@ import {
   activeMissions, windowDays, happyStudents,
 } from '../src/core/missions.js';
 import { MISSIONS, missionById } from '../src/data/missions.js';
+import { deadlineLabel, hasClassIn } from '../src/core/missions.js';
 import { choose, availableChoices, absMinute, nowAbs, eventAt, stepLocation, spawnEvent, DEFS, applyEffects } from '../src/core/eventEngine.js';
 import { tally } from '../src/core/tally.js';
 import { createRng, rand } from '../src/core/rng.js';
@@ -369,4 +370,47 @@ test('mission instance data: titles, steps and locations are valid', () => {
   assert.equal(MISSIONS.length, 10);
   assert.deepEqual(MISSIONS.map(m => m.points), [2, 2, 2, 1, 1, 1, 1, 1, 2, 1]);
   assert.equal(nowAbs(fresh(1)), absMinute(1, hm(14)));
+});
+
+test('Friday missions say 下週一 (inbox, deadline label, M2 brief)', () => {
+  const g = fresh(27);
+  toDay(g, 5);
+  g.missions = { drawn: [], history: [] };
+  const r = issueMission(g, 'M2');
+  assert.equal(deadlineLabel(g, r), '下週一 22:00 前');
+  assert.match(g.inbox.at(-1).text, /到下週一 22:00/);
+  assert.match(g.inbox.at(-1).text, /期限：下週一 22:00 前/);
+  const h = fresh(28);
+  const r2 = issueMission(h, 'M2');
+  assert.equal(deadlineLabel(h, r2), '明天 22:00 前');
+});
+
+test('busy actions count when they finish: a soothe that ends after the deadline does not count', () => {
+  const g = fresh(29);
+  toMinute(g, hm(16, 40));
+  const r = issueMission(g, 'M8');
+  const inst = spawnEvent(g, 'S1');
+  choose(g, inst.id, 0); // 10 分鐘
+  assert.equal(g.tally.soothes[0].abs, absMinute(1, hm(16, 50)), 'recorded at completion');
+  // 期限前 5 分鐘開始一個 10 分鐘的安撫 → 做完已經過了期限
+  r.deadlineAbs = nowAbs(g) + 5;
+  tally(g, 'soothes', { studentId: 991 });
+  tally(g, 'soothes', { studentId: 992 }, nowAbs(g) + 10);
+  toMinute(g, hm(16, 45));
+  assert.equal(r.status, 'failed', 'only 2 of 3 done in time');
+});
+
+test('M1 needs a ≥90% student who actually has class in the 2-day window', () => {
+  const g = fresh(30);
+  for (const s of g.students) s.satisfaction = 80;
+  const st = g.students[0];
+  st.satisfaction = 95;
+  const days = g.schedule.filter(e => e.studentId === st.id).map(e => e.weekday);
+  // 找一個期限內（當天、隔天）都沒課的發放日
+  const day = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19].find(d => ![d, d + 1].some(x => days.includes((x - 1) % 5)));
+  const withClass = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19].find(d => [d, d + 1].some(x => days.includes((x - 1) % 5)));
+  assert.ok(day && withClass);
+  assert.equal(hasClassIn(g, st.id, day), false);
+  assert.equal(isEligible(g, missionById('M1'), day), false);
+  assert.equal(isEligible(g, missionById('M1'), withClass), true);
 });

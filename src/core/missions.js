@@ -9,7 +9,7 @@ import { createRng, deriveSeed, pick } from './rng.js';
 import { pushInbox, isTrashDay } from './goals.js';
 import { studentById, projectedSatisfaction } from './students.js';
 import { tallyAbs, tallyIn } from './tally.js';
-import { formatTime } from './clock.js';
+import { formatTime, nextDayWord, weekdayIndexOf } from './clock.js';
 
 const C = CONFIG.missions;
 const T = CONFIG.time;
@@ -26,11 +26,16 @@ export const windowDays = day => [day, day + 1].filter(d => d <= T.totalDays);
 
 const enrolled = state => state.students.filter(s => s.status === 'enrolled');
 export const happyStudents = state => enrolled(state).filter(s => projectedSatisfaction(state, s) >= C.happyAt);
+// 期限內（當天、隔天）有排課的學生（M1 要到座位邀請，人要來上課才行）
+export function hasClassIn(state, studentId, day) {
+  const wds = windowDays(day).map(weekdayIndexOf);
+  return [...(state.schedule ?? []), ...(state.week?.extra ?? [])].some(e => e.studentId === studentId && wds.includes(e.weekday));
+}
 export const unhappyStudents = state => enrolled(state).filter(s => projectedSatisfaction(state, s) < C.rescueBelow);
 
 // 抽題條件（沒有寫 eligible 的任務永遠符合）
 export const ELIGIBLE = {
-  happyStudent: state => happyStudents(state).length > 0,
+  happyStudent: (state, day) => happyStudents(state).some(s => hasClassIn(state, s.id, day)),
   unhappyStudent: state => unhappyStudents(state).length > 0,
   trashDayInWindow: (state, day) => windowDays(day).some(isTrashDay),
 };
@@ -73,6 +78,7 @@ function newRecord(state, m, { deadlineAbs, bind = {} }) {
 
 function briefText(state, m, bind) {
   return m.brief
+    .replace('{next}', nextDayWord(state.clock.day))
     .replace('{student}', studentById(state, bind.studentId)?.name ?? '')
     .replace('{sat}', String(bind.startSat ?? ''));
 }
@@ -98,7 +104,7 @@ export function issueMission(state, forcedId = null) {
   pushInbox(state, {
     from: '區管',
     title: `加分任務：${m.title}`,
-    text: `${briefText(state, m, bind)}\n期限：明天 22:00 前・完成 +${m.points} 分（加分任務最多 +${CONFIG.score.missionsMax}）`,
+    text: `${briefText(state, m, bind)}\n期限：${nextDayWord(day)} 22:00 前・完成 +${m.points} 分（加分任務最多 +${CONFIG.score.missionsMax}）`,
   });
   return rec;
 }
@@ -115,6 +121,18 @@ export function issueManagerMission(state) {
     text: `${MANAGER_MISSION.brief}\n完成 +${MANAGER_MISSION.points} 分（算在加分任務的 +${CONFIG.score.missionsMax} 上限裡）`,
   });
   return rec;
+}
+
+// 某一天的 M11 紀錄（經理順延時，舊的那天的紀錄收掉，不會兩天都算）
+export const managerMissionFor = (state, day) => (state.missions?.history ?? []).find(h => h.id === MANAGER_MISSION.id && h.day === day) ?? null;
+
+// 經理當天才改期（已經發了 M11）：把還在進行的那筆收掉
+export function dropManagerMission(state, day) {
+  const rec = managerMissionFor(state, day);
+  if (!rec || rec.status !== 'active') return false;
+  state.missions.history.splice(state.missions.history.indexOf(rec), 1);
+  pushInbox(state, { from: '區管', title: '經理今天不來了', text: '經理改期了，今天的「經理在場全部搞定」取消。' });
+  return true;
 }
 
 export const activeMissions = state => (state.missions?.history ?? []).filter(h => h.status === 'active');
@@ -184,7 +202,11 @@ export function missionCount(state, rec) {
 export function missionsTick(state, out = []) {
   const now = nowAbs(state);
   for (const rec of activeMissions(state)) {
-    if (rec.id === MANAGER_MISSION.id) continue;
+    if (rec.id === MANAGER_MISSION.id) {
+      // 保險：過了期限經理還沒在店裡（不該發生）→ 收掉，不會一直掛著
+      if (now >= rec.deadlineAbs - 1e-9 && state.manager?.status !== 'visiting') failMission(state, rec, '經理沒有來', out);
+      continue;
+    }
     const m = missionById(rec.id);
     const due = now >= rec.deadlineAbs - 1e-9;
     if (m?.check === 'noTimeouts') {
@@ -207,7 +229,7 @@ export function missionsTick(state, out = []) {
 
 export function deadlineLabel(state, rec) {
   const day = Math.floor(rec.deadlineAbs / 1440) + 1;
-  const when = day === state.clock.day ? '今天' : day === state.clock.day + 1 ? '明天' : `第${day}天`;
+  const when = day === state.clock.day ? '今天' : day === state.clock.day + 1 ? nextDayWord(state.clock.day) : `第${day}天`;
   return `${when} ${formatTime(rec.deadlineAbs % 1440)} 前`;
 }
 

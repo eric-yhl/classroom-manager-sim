@@ -7,9 +7,10 @@
 // - trash：親自把垃圾拿到門口 { day, minute }（颱風停課自動完成不算）
 export const tallyAbs = (day, minute) => (day - 1) * 1440 + minute;
 
-export function tally(state, key, extra = {}) {
+// at：發生的絕對分鐘（預設現在；花時間的動作傳「做完的時間」）
+export function tally(state, key, extra = {}, at = null) {
   const t = (state.tally ??= {});
-  (t[key] ??= []).push({ abs: tallyAbs(state.clock.day, state.clock.minute), ...extra });
+  (t[key] ??= []).push({ abs: at ?? tallyAbs(state.clock.day, state.clock.minute), ...extra });
 }
 
 // [from, to] 之間（含兩端）的紀錄

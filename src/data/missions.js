@@ -35,7 +35,7 @@ export const MISSIONS = [
     short: '零逾時',
     points: 2,
     check: 'noTimeouts',
-    brief: '這兩天（到明天 22:00）所有事件和系統任務都要在時限內處理，一件都不能逾時。',
+    brief: '這兩天（到{next} 22:00）所有事件和系統任務都要在時限內處理，一件都不能逾時。',
   },
   {
     id: 'M3',

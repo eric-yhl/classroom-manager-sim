@@ -215,6 +215,7 @@ test('score: weekly (max 40) + enrolments (6 each, max 30) + avg satisfaction ×
   assert.deepEqual([s.weekly, s.enrol, s.satisfaction, s.missions, s.comment, s.total], [19, 12, 24, 0, 0, 55]);
   g.goalHistory = [rec(1, 3), rec(2, 3), rec(3, 3), rec(4, 3), rec(5, 3)];
   g.enrolledTotal = 9;
+  g.manager.status = 'left'; // 經理評語只有查完店才算（§9.2）
   g.bonus = { missions: 14, comment: -7 };
   s = computeScore(g);
   assert.equal(s.weekly, 40);
