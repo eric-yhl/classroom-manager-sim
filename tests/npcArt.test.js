@@ -39,16 +39,16 @@ test('front and back views differ (the back has no face)', () => {
   assert.ok(!a.back.join('').includes('e'));
 });
 
-test('7 teacher looks, 16x23, all distinct', () => {
-  assert.equal(TEACHER_LOOKS.length, 7);
+test('9 teacher looks (7 + 2 for hires), 16x23, all distinct', () => {
+  assert.equal(TEACHER_LOOKS.length, 9);
   const sigs = new Set();
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < TEACHER_LOOKS.length; i++) {
     const a = teacherArt(i);
     checkSprite(a.front, a.palette, 16, 23, `teacher ${i}`);
     checkSprite(a.back, a.palette, 16, 23, `teacher ${i} back`);
     sigs.add(JSON.stringify([a.front, a.palette]));
   }
-  assert.equal(sigs.size, 7);
+  assert.equal(sigs.size, TEACHER_LOOKS.length);
 });
 
 test('heart sprites are 5x4 with colours', () => {

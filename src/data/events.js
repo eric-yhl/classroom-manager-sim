@@ -48,7 +48,7 @@ export const EVENTS = [
         location: { kind: 'floor', target: 2 },
         text: '站在 2F 座位區前面，你清了清喉嚨。學生們抬頭看你，眼神寫著「教室長會教數學嗎？」',
         choices: [
-          { text: '坐鎮 2F 顧班', costMinutes: 40, effects: { capacityBonus: 4 }, busyText: '顧班中',
+          { text: '坐鎮 2F 顧班', costMinutes: 40, effects: { coverSlot: 4 }, busyText: '顧班中',
             result: '你顧得有模有樣，還順便改了三份考卷。' },
         ],
       },
@@ -67,6 +67,7 @@ export const EVENTS = [
       {
         id: 'interview',
         location: { kind: 'tile', target: 'meetingTable' },
+        waitFor: 'visitor', // 應徵者走到面談桌才能開始
         text: '應徵者{applicant}坐在面談桌，遞上履歷：「我教過三年國中數學，也會用影印機喔！」',
         choices: [
           { text: '仔細面試', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
@@ -264,6 +265,7 @@ export const EVENTS = [
       {
         id: 'table',
         location: { kind: 'tile', target: 'meetingTable' },
+        waitFor: 'visitor',
         text: '家長在面談桌坐下，從包包拿出一疊考卷：「你看，這題他明明會……」',
         choices: [
           { text: '好好面談', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },

@@ -7,8 +7,8 @@ import { createClock, advanceMinutes, gameMinutesFor, nextDay, isLastDay, weekOf
 import { stepNpc, retryPath } from './npc.js';
 import { createStudents, buildSchedule, rebalanceSchedule, planDay, updateStudents, closeDay } from './students.js';
 import { createTeachers, buildRoster, planStaff, spawnTeachers, updateTeachers } from './teachers.js';
-import { createEventState, tickEvents, endDayEvents } from './eventEngine.js';
-import { updateVisitors } from './visitors.js';
+import { createEventState, tickEvents, endDayEvents, dropEphemeral } from './eventEngine.js';
+import { updateVisitors, npcSpeed } from './visitors.js';
 
 export const SAVE_VERSION = 3;
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
@@ -84,12 +84,6 @@ export function startDay(state) {
 // busyUntil：選項的 costMinutes，教室長在原地處理到這個遊戲分鐘（§3），期間不能移動，時鐘照走
 function newPlayer() {
   return { ...START, facing: 'down', busyUntil: null, busyFrom: null, busyLabel: null };
-}
-
-function npcSpeed(npc) {
-  if (npc.kind === 'teacher') return CONFIG.teachers.tilesPerGameMinute;
-  if (npc.kind === 'visitor') return CONFIG.visitors.tilesPerGameMinute;
-  return CONFIG.students.tilesPerGameMinute;
 }
 
 const CHECK = CONFIG.events.checkEveryMinutes;
@@ -172,5 +166,6 @@ export function serialize(state) {
 export function deserialize(text) {
   const s = JSON.parse(text);
   if (!s || s.version !== SAVE_VERSION) throw new Error('unsupported save version');
+  dropEphemeral(s); // 玩家自己開到一半的預約（對話框）不存
   return s;
 }

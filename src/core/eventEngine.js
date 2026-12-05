@@ -13,13 +13,13 @@ import { FLOORS, MAP_W, MAP_H, TILES, ARRIVAL, seats } from '../data/maps.js';
 import { createRng, deriveSeed, rand, chance, pick } from './rng.js';
 import { facingTile } from './movement.js';
 import { npcDrawPos } from './npc.js';
-import { weekdayIndexOf, isLastDay, formatTime } from './clock.js';
+import { weekdayIndexOf, isLastDay, formatTime, slotAt } from './clock.js';
 import {
   studentById, activeSession, addSatisfaction, enrollStudent, canEnroll, addWeeklySession, canAddSession,
-  withdraw, rescheduleOverflow, todayLoad, seatSpot, npcId as studentNpcId,
+  withdraw, rescheduleOverflow, todayLoad, seatSpot, npcId as studentNpcId, inClass,
 } from './students.js';
-import { teacherById, presentTeachers, removeFromStaff, slotCapacity } from './teachers.js';
-import { spawnVisitor, sendTo, sendOut, npcById, SPOTS } from './visitors.js';
+import { teacherById, presentTeachers, removeFromStaff, slotCapacity, wantsUpstairs } from './teachers.js';
+import { spawnVisitor, sendTo, sendOut, npcById, SPOTS, hasArrived, travelMinutes } from './visitors.js';
 
 const E = CONFIG.events;
 const M = CONFIG.meetings;
@@ -30,7 +30,7 @@ const DAY = 1440;
 
 // 單步驟事件正規化成 steps: [{ id: 'main', ... }]
 function normalize(def, kind) {
-  const steps = def.steps ?? [{ id: 'main', location: def.location, text: def.text, choices: def.choices }];
+  const steps = def.steps ?? [{ id: 'main', location: def.location, text: def.text, choices: def.choices, waitFor: def.waitFor }];
   return { ...def, kind, steps };
 }
 export const DEFS = new Map([
@@ -119,7 +119,15 @@ function nameOfNpc(state, npc) {
 }
 
 // 玩家現在能不能處理這個實例（面對地點／站在那層／全館）
-export function playerMatches(state, inst, player) {
+// 這一步要等綁定的訪客（家長、應徵者）走到定點才能處理
+export function waitingForVisitor(state, inst) {
+  if (stepOf(inst).waitFor !== 'visitor') return false;
+  const npc = npcById(state, inst.bind.npcId);
+  return !!npc && !hasArrived(npc, state.clock.minute);
+}
+
+export function playerMatches(state, inst, player, { includeWaiting = false } = {}) {
+  if (!includeWaiting && waitingForVisitor(state, inst)) return false;
   const loc = stepLocation(state, inst);
   if (loc.kind === 'global') return true;
   if (loc.kind === 'floor') return player.floor === loc.floor;
@@ -133,8 +141,16 @@ export function playerMatches(state, inst, player) {
 }
 
 // 玩家按互動鍵時要打開哪一個：面前的（座位、物件、人物）優先，其次整層、全館；同類依期限先後
+// m2：玩家自己開的（ephemeral）不算
+export function eventsAt(state, player, opts = {}) {
+  const list = state.events.active.filter(i => !i.ephemeral).sort((a, b) => a.deadlineAbs - b.deadlineAbs);
+  const rank = inst => ({ seat: 0, tile: 0, npc: 0, floor: 1, global: 2 })[stepLocation(state, inst).kind];
+  const hits = list.filter(i => playerMatches(state, i, player, opts));
+  return hits.sort((a, b) => rank(a) - rank(b));
+}
+
 export function eventAt(state, player) {
-  const list = [...state.events.active].sort((a, b) => a.deadlineAbs - b.deadlineAbs);
+  const list = [...state.events.active].filter(i => !i.ephemeral).sort((a, b) => a.deadlineAbs - b.deadlineAbs);
   const rank = inst => ({ seat: 0, tile: 0, npc: 0, floor: 1, global: 2 })[stepLocation(state, inst).kind];
   const hits = list.filter(i => playerMatches(state, i, player));
   hits.sort((a, b) => rank(a) - rank(b));
@@ -154,6 +170,11 @@ export function bookTimes(state) {
   };
 }
 
+// 下一個工作天怎麼稱呼：週五的下一天是下週一
+export function tomorrowWord(state) {
+  return weekdayIndexOf(state.clock.day) === T.daysPerWeek - 1 ? '下週一' : '明天';
+}
+
 export function fmt(state, inst, text) {
   if (!text) return '';
   const b = inst.bind;
@@ -166,6 +187,7 @@ export function fmt(state, inst, text) {
       case 'applicant': return inst.flags.applicant ?? '應徵者';
       case 'bookToday': return bt.today ? formatTime(bt.today) : '';
       case 'bookTomorrow': return bt.tomorrow ? formatTime(bt.tomorrow) : '';
+      case 'tomorrowWord': return tomorrowWord(state);
       case 'apptTime': {
         const a = state.appointments.find(x => x.id === b.apptId);
         return a ? formatTime(a.minute) : '';
@@ -185,14 +207,16 @@ function boundSet(state, key) {
   return new Set(state.events.active.map(i => i.bind[key]).filter(v => v != null));
 }
 
+// 邏輯上坐在座位上的學生（看時間，不看 NPC 在畫面上的位置 → 跟畫面更新頻率無關）
 function seatedSessions(state) {
-  return (state.today?.sessions ?? []).filter(s => s.status === 'seated'
-    && npcById(state, studentNpcId(s))?.mode === 'seated');
+  return (state.today?.sessions ?? []).filter(s => inClass(state, s));
 }
 
 function teacherNpc(state, id) {
   return state.npcs.find(n => n.kind === 'teacher' && n.ref === id) ?? null;
 }
+
+const UPSTAIRS_SETTLE = 15; // 時段開始後幾分鐘，老師一定已經在 2F
 
 const tableBusy = state => state.events.active.some(i => defOf(i).tags?.includes('table'));
 
@@ -215,7 +239,8 @@ export const REQUIRES = {
     const busy = boundSet(state, 'teacherId');
     const c = presentTeachers(state).filter(id => {
       const n = teacherNpc(state, id);
-      return n && !busy.has(id) && !n.hold && n.goal === 'rest' && !n.path.length;
+      // 看派班表（這時候不用上樓），不看畫面上的位置
+      return n && !busy.has(id) && !n.hold && !wantsUpstairs(state.today.staff, id, state.clock.minute);
     });
     if (!c.length) return false;
     // 選錯人（T3）的老師比較容易請假
@@ -227,7 +252,10 @@ export const REQUIRES = {
     const busy = boundSet(state, 'teacherId');
     const c = presentTeachers(state).filter(id => {
       const n = teacherNpc(state, id);
-      return n && !busy.has(id) && !n.hold && n.goal === 'floor2' && n.floor === 2;
+      // 派班表上這堂在 2F，而且時段已經開始一陣子（老師走上去了）
+      const slot = slotAt(state.clock.minute);
+      return n && !busy.has(id) && !n.hold && slot && state.clock.minute >= slot.start + UPSTAIRS_SETTLE
+        && wantsUpstairs(state.today.staff, id, state.clock.minute);
     });
     if (!c.length) return false;
     const id = pick(rng, c);
@@ -241,14 +269,17 @@ export const REQUIRES = {
   canHire: state => state.teachers.length < CONFIG.teachers.maxCount,
 };
 
+const hasAppointment = (state, studentId) => state.appointments.some(a => a.studentId === studentId);
+
 // 選項的顯示條件（when）
 export const CONDITIONS = {
-  bookToday: state => bookTimes(state).today != null,
-  bookTomorrow: state => bookTimes(state).tomorrow != null,
+  bookToday: (state, inst) => bookTimes(state).today != null && !hasAppointment(state, inst.bind.studentId),
+  bookTomorrow: (state, inst) => bookTimes(state).tomorrow != null && !hasAppointment(state, inst.bind.studentId),
   copierUp: state => !state.today.flags.copierDown,
   canHire: state => state.teachers.length < CONFIG.teachers.maxCount,
   canAddSession: (state, inst) => canAddSession(state, inst.bind.studentId),
-  overflow: state => [1, 2, 3].some(s => todayLoad(state, s) > slotCapacity(state, state.clock.day, s)),
+  overflow: state => T.slots.some(s => state.clock.minute < s.start
+    && todayLoad(state, s.id) > slotCapacity(state, state.clock.day, s.id)),
   hasFlag: (state, inst, arg) => !!inst.flags[arg],
   notFlag: (state, inst, arg) => !inst.flags[arg],
 };
@@ -350,6 +381,13 @@ export const EFFECTS = {
     for (const t of ctx.state.tasks) {
       if (t.studentId === st.id && t.type === 'parentMeeting' && (t.status === 'pending' || t.status === 'booked')) t.status = 'done';
     }
+    // 已經談過了：還沒來的預約取消（家長不用再跑一趟），打電話約的任務也不用了
+    ctx.state.appointments = ctx.state.appointments.filter(a => a.studentId !== st.id || a.status !== 'booked');
+    for (const other of [...ctx.state.events.active]) {
+      if (other !== ctx.inst && other.defId === 'meetingCall' && other.bind.studentId === st.id) {
+        ctx.state.events.active.splice(ctx.state.events.active.indexOf(other), 1);
+      }
+    }
   },
   flag(ctx, name) { ctx.inst.flags[name] = true; },
   dayFlag(ctx, name) { ctx.state.today.flags[name] = true; },
@@ -370,6 +408,14 @@ export const EFFECTS = {
     }
   },
   capacityBonus(ctx, n) { ctx.state.today.capacityBonus += n; },
+  // 教室長自己顧：只加現在（或下一堂）這個時段的容量
+  coverSlot(ctx, n) {
+    const m = ctx.state.clock.minute;
+    const slot = slotAt(m) ?? T.slots.find(s => m < s.start);
+    if (!slot) return;
+    const b = (ctx.state.today.slotBonus ??= {});
+    b[slot.id] = (b[slot.id] ?? 0) + n;
+  },
   rescheduleOverflow(ctx) {
     const moved = rescheduleOverflow(ctx.state, rngFor(ctx));
     for (const m of moved) satFeedback(ctx.state, m.studentId, E.rescheduleCost, ctx.out);
@@ -380,14 +426,14 @@ export const EFFECTS = {
     if (state.teachers.length >= CONFIG.teachers.maxCount) return;
     const id = Math.max(...state.teachers.map(t => t.id)) + 1;
     state.teachers.push({
-      id, name: inst.flags.applicant ?? `新老師${id}`, look: (id - 1) % 7,
+      id, name: inst.flags.applicant ?? `新老師${id}`, look: 7 + ((state.teachers.length - 7) % 2), // 新老師有自己的配色
       capacity: CONFIG.teachers.studentsPerTeacher, risky: !inst.flags.goodHire, hiredDay: state.clock.day,
     });
     ctx.out.push({ type: 'notice', text: `${inst.flags.applicant}老師下週開始排班！` });
   },
   npcGoto(ctx, spot) {
     const npc = npcById(ctx.state, ctx.inst.bind.npcId);
-    if (npc && !npc.leaving) sendTo(npc, spot);
+    if (npc && !npc.leaving) sendTo(npc, spot, ctx.state.clock.minute);
   },
   visitorLeave(ctx) {
     const npc = npcById(ctx.state, ctx.inst.bind.npcId);
@@ -399,7 +445,16 @@ export const EFFECTS = {
   apptMissed(ctx) { appointmentDone(ctx.state, ctx.inst.bind.apptId, true); },
   scheduleInspection(ctx) { scheduleInspection(ctx.state, ctx.out); },
   inspectionFlag(ctx, name) {
-    if (ctx.state.inspection) ctx.state.inspection.flags[name] = true;
+    const ins = ctx.state.inspection;
+    if (!ins) return;
+    // 花的時間（costMinutes）做完才算；做完已經過了訪查時間就不算
+    const p = ctx.state.player;
+    const doneAt = nowAbs(ctx.state) + Math.max(0, (p.busyUntil ?? 0) - ctx.state.clock.minute);
+    if (doneAt > absMinute(ins.day, ins.minute) + 1e-9) {
+      ctx.out.push({ type: 'notice', text: '來不及在訪查前弄好了……' });
+      return;
+    }
+    ins.flags[name] = true;
   },
   inspectionResult(ctx, opts) { inspectionResult(ctx.state, opts ?? {}, ctx.out); },
   // ── onStart 用 ──
@@ -413,7 +468,7 @@ export const EFFECTS = {
     const npc = teacherNpc(ctx.state, ctx.inst.bind.teacherId);
     if (!npc) return;
     npc.hold = true;
-    sendTo(npc, 'backdoor');
+    sendTo(npc, 'backdoor', ctx.state.clock.minute);
   },
   studentAway(ctx, spot) {
     const s = activeSession(ctx.state, ctx.inst.bind.studentId);
@@ -421,8 +476,11 @@ export const EFFECTS = {
     if (!npc) return;
     const sp = seatSpot(s.seat);
     // 從座位站起來到走道，再走過去
-    Object.assign(npc, { mode: 'walk', floor: sp.aisle.floor, x: sp.aisle.x, y: sp.aisle.y, hold: true });
-    sendTo(npc, spot);
+    Object.assign(npc, { mode: 'walk', floor: sp.aisle.floor, x: sp.aisle.x, y: sp.aisle.y, hold: true, path: [], progress: 0 });
+    sendTo(npc, spot, ctx.state.clock.minute);
+    s.status = 'seated'; // 邏輯上還在上課（只是人不在座位）
+    s.away = true;
+    s.backAt = null;
     ctx.inst.bind.npcId = npc.id;
   },
   incident(ctx) {
@@ -450,8 +508,9 @@ function returnStudent(state, inst) {
   const npc = s && npcById(state, studentNpcId(s));
   if (!npc || npc.mode === 'seated' || npc.seatOnArrive) return;
   const sp = seatSpot(s.seat);
-  sendTo(npc, sp.aisle);
+  sendTo(npc, sp.aisle, state.clock.minute);
   npc.seatOnArrive = { ...sp.seat, facing: sp.facing };
+  s.backAt = state.clock.minute + travelMinutes(npc); // 邏輯上回到座位的時間
 }
 
 // ───────── 實例 ─────────
@@ -470,6 +529,7 @@ export function createInstance(state, defId, bind = {}, opts = {}) {
     deadline = def.timeoutMinutes === 'dayEnd'
       ? absMinute(state.clock.day, T.dayEnd)
       : ceilTo(now + def.timeoutMinutes, E.checkEveryMinutes);
+    if (def.endsWithDay) deadline = Math.min(deadline, absMinute(state.clock.day, T.dayEnd));
   }
   const inst = {
     id: `e${++state.events.seq}`, defId, kind: def.kind, bind: { ...bind },
@@ -540,6 +600,8 @@ export function choose(state, instId, index, opts = {}) {
   const def = defOf(inst);
   const c = stepOf(inst).choices[index];
   if (!c || !checkWhen(state, inst, c.when)) return { ok: false, reason: 'invalid', out: [] };
+  if (waitingForVisitor(state, inst)) return { ok: false, reason: 'waiting', out: [] };
+  if (c.dismiss) return { ok: true, dismissed: true, text: '', success: null, next: null, out: [] }; // 「晚點再說」：什麼都不變
   const out = [];
   const soothe = tagsFor(def, c).has('soothe');
   const rng = opts.rng ?? state.rng.plan;
@@ -557,6 +619,7 @@ export function choose(state, instId, index, opts = {}) {
   }
   applyEffects(state, inst, c.effects, { soothe, rng, out });
   applyEffects(state, inst, branch?.effects, { soothe, rng, out });
+  purgeWithdrawn(state, out); // 選項的效果讓學生休會了 → 跟他有關的事件收掉
   const text = fmt(state, inst, branch?.text ?? c.result ?? '');
   const next = branch?.next ?? c.next ?? null;
   if (next && state.events.active.includes(inst)) {
@@ -566,6 +629,11 @@ export function choose(state, instId, index, opts = {}) {
     finish(state, inst, success === false ? 'fail' : 'done', text, out);
   }
   return { ok: true, text, success, next, out };
+}
+
+// 讀檔時：玩家自己開到一半的預約不保留
+export function dropEphemeral(state) {
+  state.events.active = state.events.active.filter(i => !i.ephemeral);
 }
 
 // 對話框關掉卻沒選（只有 ephemeral，例如玩家自己開的預約）
@@ -647,6 +715,17 @@ function spawnMeetingCalls(state, out) {
     if (t.type !== 'parentMeeting' || t.status !== 'pending') continue;
     if (studentById(state, t.studentId)?.status !== 'enrolled') continue;
     if (state.events.active.some(i => i.bind.taskId === t.id)) continue;
+    const appt = state.appointments.find(a => a.studentId === t.studentId && (a.status === 'booked' || a.status === 'arrived'));
+    if (appt) {
+      // 已經約好了（玩家自己約的）：任務直接接到這個預約上
+      appt.taskId ??= t.id;
+      if (appt.taskId === t.id) t.status = 'booked';
+      if (appt.status === 'arrived') {
+        const iv = state.events.active.find(i => i.bind.apptId === appt.id);
+        if (iv) iv.bind.taskId ??= t.id;
+      }
+      continue;
+    }
     createInstance(state, 'meetingCall', { studentId: t.studentId, taskId: t.id }, { out });
   }
 }
@@ -657,6 +736,10 @@ function book(state, inst, when, out) {
   if (minute == null) return;
   const day = state.clock.day + (when === 'today' ? 0 : 1);
   const studentId = inst.bind.studentId;
+  if (state.appointments.some(a => a.studentId === studentId)) {
+    out.push({ type: 'notice', text: '這位家長已經約好了。' });
+    return;
+  }
   const task = state.tasks.find(t => t.type === 'parentMeeting' && t.studentId === studentId && t.status === 'pending');
   if (task) task.status = 'booked';
   state.appointments.push({ id: `a${++state.events.seq}`, studentId, taskId: task?.id ?? null, day, minute, status: 'booked' });
@@ -667,7 +750,7 @@ function book(state, inst, when, out) {
     }
   }
   const name = studentById(state, studentId)?.name;
-  out.push({ type: 'notice', text: `已約好${when === 'today' ? '今天' : '明天'} ${formatTime(minute)} 和${name}的家長面談。` });
+  out.push({ type: 'notice', text: `已約好${when === 'today' ? '今天' : tomorrowWord(state)} ${formatTime(minute)} 和${name}的家長面談。` });
 }
 
 // 約定時間到：家長從門口走進來，到面談桌
@@ -675,7 +758,14 @@ function arriveAppointments(state, minute, out) {
   const day = state.clock.day;
   for (const a of state.appointments) {
     if (a.status !== 'booked' || a.day !== day || minute < a.minute) continue;
-    if (tableBusy(state)) continue; // 面談桌有人，下一個檢查點再來
+    if (tableBusy(state)) {
+      // 面談桌有人，下一個檢查點再來；等太久就改天再約
+      if (minute >= a.minute + M.maxArrivalDelay) {
+        appointmentDone(state, a.id, true);
+        out.push({ type: 'notice', text: `${studentById(state, a.studentId)?.name}的家長等不到面談桌，說改天再約。` });
+      }
+      continue;
+    }
     if (studentById(state, a.studentId)?.status !== 'enrolled') { a.status = 'cancelled'; continue; }
     a.status = 'arrived';
     const rng = createRng(deriveSeed(state.seed, 'appt', day, minute));
@@ -757,13 +847,25 @@ function uncoveredCheck(state, minute, out) {
 }
 
 // 綁定的對象不見了：學生下課離開（視同逾時）、NPC 消失
+// 綁定的學生休會了：跟他有關的事件、任務直接收掉（不套用逾時效果）
+export function purgeWithdrawn(state, out) {
+  for (const inst of [...state.events.active]) {
+    const id = inst.bind.studentId;
+    if (id == null || studentById(state, id)?.status === 'enrolled') continue;
+    if (inst.defId === 'meetingInterview') appointmentDone(state, inst.bind.apptId, false);
+    finish(state, inst, 'gone', `${studentById(state, id)?.name ?? '學生'}已經休會了。`, out);
+  }
+  for (const a of state.appointments) if (studentById(state, a.studentId)?.status !== 'enrolled') a.status = 'cancelled';
+  state.appointments = state.appointments.filter(a => a.status === 'booked' || a.status === 'arrived');
+}
+
 function validate(state, out) {
+  purgeWithdrawn(state, out);
   for (const inst of [...state.events.active]) {
     const b = inst.bind;
     const def = defOf(inst);
     if (def.trigger?.requires?.includes('studentSeated') && b.studentId != null) {
-      const s = activeSession(state, b.studentId);
-      if (!s || s.status !== 'seated') timeout(state, inst, out);
+      if (!activeSession(state, b.studentId)) timeout(state, inst, out); // 下課離開了
       continue;
     }
     const loc = stepOf(inst).location;
@@ -793,12 +895,21 @@ export function tickEvents(state, minute) {
   arriveAppointments(state, minute, out);
   inspectionTick(state, minute, out);
   checkTriggers(state, minute, out);
+  purgeWithdrawn(state, out);
   return out;
 }
 
 // 22:00：沒有跨天期限的實例直接收掉（不罰）；教室長不再忙
 export function endDayEvents(state) {
   const end = absMinute(state.clock.day, T.dayEnd);
+  // 還在等的面談：家長沒等到人（套用逾時：−5%、任務回到待聯絡）
+  for (const inst of [...state.events.active]) {
+    if (inst.defId === 'meetingInterview') timeout(state, inst, []);
+  }
+  // 今天（或更早）沒來成的預約：任務回到待聯絡
+  for (const a of state.appointments) {
+    if (a.status === 'booked' && a.day <= state.clock.day) appointmentDone(state, a.id, true);
+  }
   for (const inst of [...state.events.active]) {
     if (inst.deadlineAbs <= end || defOf(inst).steps.some(s => s.location?.kind === 'npc')) {
       state.events.active.splice(state.events.active.indexOf(inst), 1);

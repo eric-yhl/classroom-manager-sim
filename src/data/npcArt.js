@@ -153,6 +153,9 @@ export const TEACHER_LOOKS = [
   { hair: '#5a3a26', shirt: '#8a6fc0', tie: '#f6e6c8', pants: '#2d2a33', long: true, glasses: true, skirt: true },
   { hair: '#2b2230', shirt: '#e27d4f', tie: '#3d2a22', pants: '#5a4a3a', glasses: true },
   { hair: '#a8643a', shirt: '#3ab0a8', tie: '#ffffff', pants: '#3f4a66', long: true },
+  // T3 錄取的新老師（編號 7、8）
+  { hair: '#4a2a1a', shirt: '#c0392b', tie: '#f6e6c8', pants: '#2d2a33', glasses: true },
+  { hair: '#1b1b1b', shirt: '#f2c14e', tie: '#3d2a22', pants: '#5a4a3a', long: true, skirt: true },
 ];
 
 const teacherCache = new Map();

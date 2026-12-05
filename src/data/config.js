@@ -70,6 +70,7 @@ export const CONFIG = {
     tomorrowMinute: hm(14, 30),
     callTimeoutToDayEnd: true, // 打電話任務的期限：當天 22:00
     callTimeoutPenalty: -3,
+    maxArrivalDelay: 60, // 面談桌一直有人：家長最多等 60 分鐘，之後改天再約（任務回到待聯絡）
     interviewTimeout: 40, // 家長出發後 40 分鐘內要到面談桌
     missPenalty: -5,
     successGain: 15,

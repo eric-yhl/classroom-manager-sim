@@ -62,7 +62,8 @@ export function slotCapacity(state, day, slot) {
   const t = state.today;
   if (t && t.day === day) {
     ids = ids.filter(id => !(t.absent ?? []).includes(id));
-    return Math.min(CONFIG.seats, rosterCapacity(state.teachers, ids) + (t.capacityBonus ?? 0));
+    const bonus = (t.capacityBonus ?? 0) + (t.slotBonus?.[slot] ?? 0); // 代課（整天）＋教室長自己顧（那一堂）
+    return Math.max(0, Math.min(CONFIG.seats, rosterCapacity(state.teachers, ids) + bonus));
   }
   return rosterCapacity(state.teachers, ids);
 }

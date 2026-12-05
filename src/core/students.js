@@ -3,7 +3,7 @@ import { CONFIG } from '../data/config.js';
 import { GIRL_NAMES, BOY_NAMES, HAIR_COLORS, SHIRT_COLORS, SKIN_COLORS } from '../data/names.js';
 import { seats, tileAt, FLOORS } from '../data/maps.js';
 import { rand, randInt, pick, shuffle, chance } from './rng.js';
-import { createNpc, setPath, atTarget } from './npc.js';
+import { createNpc, setPath, atTarget, stepNpc } from './npc.js';
 import { weekdayIndexOf } from './clock.js';
 import { rosterCapacity, slotCapacity } from './teachers.js';
 
@@ -200,8 +200,11 @@ export function withdraw(state, st) {
     if (s.studentId === st.id && s.status === 'pending') s.status = 'cancelled';
   }
   for (const t of state.tasks) {
-    if (t.studentId === st.id && t.status === 'pending') t.status = 'cancelled';
+    if (t.studentId === st.id && (t.status === 'pending' || t.status === 'booked')) t.status = 'cancelled';
   }
+  if (state.week.extra) state.week.extra = state.week.extra.filter(e => e.studentId !== st.id);
+  // 還沒來的家長面談也取消（已經到面談桌的，由事件引擎收掉）
+  if (state.appointments) state.appointments = state.appointments.filter(a => a.studentId !== st.id || a.status !== 'booked');
   state.today.stats.withdrawals.push({ studentId: st.id, name: st.name });
 }
 
@@ -231,6 +234,9 @@ export function updateStudents(state, minute) {
       const npc = createNpc({ id: npcId(s), kind: 'student', ref: s.studentId, floor: 1, x: 0, y: s.entryY, facing: 'right' });
       npc.mode = 'walk';
       setPath(npc, seatSpot(s.seat).aisle);
+      // 決定性：「應該」在 spawnAt 出發，這個小步多過的時間先補走；坐到座位的時間也由路徑長度算出來
+      s.seatAt = s.spawnAt + npc.path.length / C.tilesPerGameMinute;
+      stepNpc(npc, minute - s.spawnAt, C.tilesPerGameMinute);
       state.npcs.push(npc);
       s.status = 'coming';
       continue;
@@ -275,6 +281,16 @@ export function closeDay(state) {
 
 // ───────── 事件用的工具 ─────────
 
+// 邏輯上「坐在座位上」：已經走到座位的時間（seatAt，出發時由路徑長度算出）而且沒有離座（S5）。
+// 只看時間，不看 NPC 在畫面上的位置，所以跟畫面更新頻率無關（事件觸發用）。
+export function inClass(state, s) {
+  if (s.status !== 'coming' && s.status !== 'seated') return false;
+  const m = state.clock.minute;
+  if (s.seatAt == null || m < s.seatAt - 1e-9) return false;
+  if (s.away && !(s.backAt != null && m >= s.backAt - 1e-9)) return false;
+  return true;
+}
+
 // 這位學生今天正在上的課（走進來或坐著；S5 躲廁所時仍算 seated）
 export function activeSession(state, studentId) {
   return state.today?.sessions.find(s => s.studentId === studentId && (s.status === 'coming' || s.status === 'seated')) ?? null;
@@ -294,6 +310,7 @@ export function addSatisfaction(state, studentId, delta) {
     const now = st.satisfaction + s.delta;
     const real = clamp(now + d) - now;
     s.delta += real;
+    if (d < 0) s.incidents += 1; // 這堂課出了問題，就沒有「沒事 +2%」
     return { delta: real, inSession: true };
   }
   const before = st.satisfaction;
@@ -431,7 +448,8 @@ export function rescheduleOverflow(state, rng) {
   for (const slot of SLOTS) {
     if (minute >= slot.start) continue;
     let over = todayLoad(state, slot.id) - slotCapacity(state, day, slot.id);
-    const list = state.today.sessions.filter(s => s.slot === slot.id && s.status === 'pending').reverse();
+    // 還沒出發的（用 spawnAt 判斷，不看 NPC 是否已經產生，結果才跟畫面更新頻率無關）
+    const list = state.today.sessions.filter(s => s.slot === slot.id && s.status === 'pending' && s.spawnAt > minute).reverse();
     for (const s of list) {
       if (over <= 0) break;
       const other = SLOTS.find(o => o.id !== slot.id && minute < o.start - C.arriveEarlyMax

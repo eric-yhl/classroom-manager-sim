@@ -4,6 +4,19 @@ import { createNpc, setPath, atTarget } from './npc.js';
 import { ENTRY_ROWS } from './students.js';
 import { TEACHER_PATH } from './teachers.js';
 import { rand } from './rng.js';
+import { CONFIG } from '../data/config.js';
+
+// 每種 NPC 的走路速度（格／遊戲分鐘）
+export function npcSpeed(npc) {
+  if (npc.kind === 'teacher') return CONFIG.teachers.tilesPerGameMinute;
+  if (npc.kind === 'visitor') return CONFIG.visitors.tilesPerGameMinute;
+  return CONFIG.students.tilesPerGameMinute;
+}
+
+// 走完目前路徑的時間（遊戲分鐘）。用來算「邏輯上」什麼時候到，不看畫面上的位置（決定性）。
+export function travelMinutes(npc) {
+  return Math.max(0, npc.path.length - npc.progress) / npcSpeed(npc);
+}
 
 // 事件用的具名地點
 export const SPOTS = {
@@ -18,12 +31,14 @@ export const SPOTS = {
 
 // 新的臨時 NPC：look 是外型鍵（parent / passerby / applicant / inspector），rng 決定從哪一列進門
 export function spawnVisitor(state, { id, look, spot, rng, variant = 0 }) {
+  const now = state.clock.minute;
   const entryY = ENTRY_ROWS[Math.floor((rng ? rand(rng) : 0) * ENTRY_ROWS.length)];
   const npc = createNpc({ id, kind: 'visitor', ref: look, floor: 1, x: 0, y: entryY, facing: 'right' });
   npc.variant = variant;
   npc.entryY = entryY;
   npc.mode = 'walk';
   if (spot) setPath(npc, SPOTS[spot]);
+  npc.arriveAt = now + travelMinutes(npc);
   state.npcs.push(npc);
   return npc;
 }
@@ -33,8 +48,15 @@ export function npcById(state, id) {
 }
 
 // 走到具名地點（老師可以走暗門）
-export function sendTo(npc, spot) {
+// now：現在的遊戲分鐘，記下邏輯上的抵達時間 npc.arriveAt
+export function sendTo(npc, spot, now = null) {
   setPath(npc, SPOTS[spot] ?? spot, npc.kind === 'teacher' ? TEACHER_PATH : {});
+  if (now != null) npc.arriveAt = now + travelMinutes(npc);
+}
+
+// 邏輯上已經走到目的地了嗎
+export function hasArrived(npc, now) {
+  return npc.arriveAt != null && now >= npc.arriveAt - 1e-9;
 }
 
 // 走出店門：先到門口 E 的左欄，再走到人行道（地圖外）後消失

@@ -11,8 +11,8 @@ export const TASKS = [
     text: '{student}最近好像不太開心（滿意度偏低）。打給家長約個面談時間吧。',
     choices: [
       { text: '約今天 {bookToday}', when: 'bookToday', costMinutes: 3, effects: { book: 'today' }, result: '「好，我{bookToday}過去。」' },
-      { text: '約明天 {bookTomorrow}', when: 'bookTomorrow', costMinutes: 3, effects: { book: 'tomorrow' }, result: '「明天{bookTomorrow}可以，謝謝你打來。」' },
-      { text: '晚點再打', costMinutes: 0, next: 'main' },
+      { text: '約{tomorrowWord} {bookTomorrow}', when: 'bookTomorrow', costMinutes: 3, effects: { book: 'tomorrow' }, result: '「{tomorrowWord}{bookTomorrow}可以，謝謝你打來。」' },
+      { text: '晚點再打', costMinutes: 0, dismiss: true }, // 關掉對話框，任務還在
     ],
     onTimeout: { effects: { targetSatisfaction: -3 }, text: '今天沒打給{student}的家長，明天記得要打。' },
   },
@@ -27,7 +27,7 @@ export const TASKS = [
     text: '撥給{student}的家長：「您好，想跟您約個時間聊聊{student}最近的狀況。」',
     choices: [
       { text: '約今天 {bookToday}', when: 'bookToday', costMinutes: 3, effects: { book: 'today' }, result: '「好啊，我{bookToday}過去。」' },
-      { text: '約明天 {bookTomorrow}', when: 'bookTomorrow', costMinutes: 3, effects: { book: 'tomorrow' }, result: '「明天{bookTomorrow}可以！」' },
+      { text: '約{tomorrowWord} {bookTomorrow}', when: 'bookTomorrow', costMinutes: 3, effects: { book: 'tomorrow' }, result: '「{tomorrowWord}{bookTomorrow}可以！」' },
     ],
     onTimeout: { text: '' },
   },
@@ -36,9 +36,11 @@ export const TASKS = [
     category: 'task',
     title: '和{student}的家長面談',
     timeoutMinutes: 40, // 家長出發後 40 分鐘內要到面談桌（走進來大約 10 分鐘）
+    endsWithDay: true, // 不會拖過 22:00
     tags: ['table'],
     onStart: { visitor: { look: 'parent', spot: 'meetingSeat' } },
     location: { kind: 'tile', target: 'meetingTable' },
+    waitFor: 'visitor',
     text: '{student}的家長準時到了，在面談桌坐好：「教室長，我們家{student}最近怎麼樣？」',
     choices: [
       { text: '好好面談', costMinutes: 20, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
