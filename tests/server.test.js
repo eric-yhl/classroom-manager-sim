@@ -22,6 +22,8 @@ test('path traversal is rejected', () => {
 test('dot-paths (.git, .superpowers) are rejected', () => {
   assert.equal(resolvePath(ROOT, '/.git/config'), null);
   assert.equal(resolvePath(ROOT, '/.superpowers/x.html'), null);
+  assert.equal(resolvePath(ROOT, '/tests%5C..%5C.git%5Cconfig'), null);
+  assert.equal(resolvePath(ROOT, '/src%5C.hidden'), null);
 });
 
 test('malformed encoding is rejected', () => {

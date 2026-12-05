@@ -25,7 +25,7 @@ export function resolvePath(root, urlPath) {
     return null;
   }
   const rel = clean === '/' ? 'index.html' : clean.replace(/^\/+/, '');
-  if (rel.split(/[\/]/).some(seg => seg.startsWith('.'))) return null;
+  if (rel.split(/[\\/]/).some(seg => seg.startsWith('.'))) return null;
   const full = path.resolve(root, rel);
   if (full !== root && !full.startsWith(root + path.sep)) return null;
   return full;
