@@ -1,0 +1,44 @@
+import { tileAt, tileInfo, ARRIVAL, seatAt } from '../data/maps.js';
+
+export const DIRS = {
+  up: { dx: 0, dy: -1 },
+  down: { dx: 0, dy: 1 },
+  left: { dx: -1, dy: 0 },
+  right: { dx: 1, dy: 0 },
+};
+
+export function isWalkable(floor, x, y) {
+  return tileInfo(tileAt(floor, x, y)).walk;
+}
+
+// player = { floor, x, y, facing }；回傳新的 player 物件（不修改原本的）
+export function tryMove(player, dir) {
+  const d = DIRS[dir];
+  if (!d) return player;
+  const nx = player.x + d.dx;
+  const ny = player.y + d.dy;
+  if (!isWalkable(player.floor, nx, ny)) return { ...player, facing: dir };
+  if (tileAt(player.floor, nx, ny) === 'U') {
+    const other = player.floor === 1 ? 2 : 1;
+    return { floor: other, x: ARRIVAL[other].x, y: ARRIVAL[other].y, facing: dir };
+  }
+  return { ...player, x: nx, y: ny, facing: dir };
+}
+
+export function facingTile(player) {
+  const d = DIRS[player.facing];
+  return { x: player.x + d.dx, y: player.y + d.dy };
+}
+
+export function interactTarget(player) {
+  const { x, y } = facingTile(player);
+  const info = tileInfo(tileAt(player.floor, x, y));
+  if (!info.id) return null;
+  const target = { id: info.id, name: info.name, floor: player.floor, x, y };
+  if (info.id === 'seat') {
+    const s = seatAt(x, y);
+    target.seat = s.num;
+    target.name = `座位 ${s.num}`;
+  }
+  return target;
+}
