@@ -9,6 +9,10 @@ export function keyToDir(code) {
   return KEYMAP[code] ?? null;
 }
 
+export function isToggleLabelsKey(code) {
+  return code === 'KeyL';
+}
+
 export function isInteractKey(code) {
   return code === 'Space' || code === 'KeyE' || code === 'Enter';
 }
@@ -17,6 +21,7 @@ export function isInteractKey(code) {
 export function createInput(target = globalThis.window, { isActive = () => true } = {}) {
   const held = [];
   const listeners = new Set();
+  const labelListeners = new Set();
   let pressed = null;
 
   target.addEventListener('keydown', e => {
@@ -29,6 +34,9 @@ export function createInput(target = globalThis.window, { isActive = () => true 
     } else if (isInteractKey(e.code) && !e.repeat) {
       e.preventDefault?.();
       for (const fn of listeners) fn();
+    } else if (isToggleLabelsKey(e.code) && !e.repeat) {
+      e.preventDefault?.();
+      for (const fn of labelListeners) fn();
     }
   });
   target.addEventListener('keyup', e => {
@@ -42,6 +50,7 @@ export function createInput(target = globalThis.window, { isActive = () => true 
   return {
     currentDir: () => held[held.length - 1] ?? null,
     onInteract: fn => listeners.add(fn),
+    onToggleLabels: fn => labelListeners.add(fn),
     consumePressed: () => { const d = pressed; pressed = null; return d; },
   };
 }

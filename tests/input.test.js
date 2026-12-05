@@ -132,3 +132,25 @@ test('inactive input does not set pressed; blur clears it', () => {
   t.dispatchEvent(new Event('blur'));
   assert.equal(input.consumePressed(), null);
 });
+
+test('L toggles labels once per press', async () => {
+  const { isToggleLabelsKey } = await import('../src/input.js');
+  assert.equal(isToggleLabelsKey('KeyL'), true);
+  assert.equal(isToggleLabelsKey('KeyE'), false);
+  const t = new EventTarget();
+  const input = createInput(t);
+  let n = 0;
+  input.onToggleLabels(() => n++);
+  fakeKey(t, 'keydown', 'KeyL');
+  fakeKey(t, 'keydown', 'KeyL', true);
+  assert.equal(n, 1);
+});
+
+test('L does nothing while inactive', () => {
+  const t = new EventTarget();
+  const input = createInput(t, { isActive: () => false });
+  let n = 0;
+  input.onToggleLabels(() => n++);
+  fakeKey(t, 'keydown', 'KeyL');
+  assert.equal(n, 0);
+});
