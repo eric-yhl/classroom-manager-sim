@@ -9,8 +9,9 @@ import { createStudents, buildSchedule, rebalanceSchedule, planDay, updateStuden
 import { createTeachers, buildRoster, planStaff, spawnTeachers, updateTeachers } from './teachers.js';
 import { createEventState, tickEvents, endDayEvents, dropEphemeral } from './eventEngine.js';
 import { updateVisitors, npcSpeed } from './visitors.js';
+import { startWeekGoals, evaluateWeek, finishGame, gameOverReason, avgSatisfaction } from './goals.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
@@ -48,6 +49,13 @@ export function createGame({ managerId, seed = 1 }) {
     inspections: [], // 訪查結果（Phase D 計分用）
     flags: {},
     enrolledTotal: 0, // 整局新入會人數
+    goalHistory: [], // 每週評價 { week, goals, count, points, failed, streak }
+    nextWeekDifficulty: 'normal', // A5／G8 事件設定下週難度（Phase F）
+    inbox: [], // 區管的訊息（§9.1）
+    bins: { trashWC: null, trash1F: null }, // 兩個垃圾桶最後清空的絕對分鐘（A1 訪查的垃圾旗標）
+    bonus: { missions: 0, comment: 0 }, // 加分任務、經理評語（Phase E）
+    pendingGameOver: null, // 週五結算時決定：按繼續後提早結束
+    ending: null, // 結局 { kind, reason, grade, score, ... }
     interviewsTotal: 0,
     npcs: [],
     today: null,
@@ -71,10 +79,12 @@ export function startDay(state) {
     state.roster = buildRoster(createRng(deriveSeed(state.seed, 'roster', weekOf(day))), state.teachers);
     rebalanceSchedule(state); // 新班表的容量可能變小
   }
+  if (weekdayIndexOf(day) === 0) startWeekGoals(state); // 週一 14:00 區管的週目標（§8）
   const sessions = planDay(state);
   state.today = {
     day, sessions, staff: {}, stats: emptyStats(), ended: false,
     absent: [], capacityBonus: 0, flags: {}, uncovered: {}, // T1 請假、代課、A3 影印機壞了…
+    avgStart: Math.round(avgSatisfaction(state) * 10) / 10, // 結算畫面的平均滿意度變化
   };
   state.today.staff = planStaff(state, sessions);
   state.npcs = spawnTeachers(state);
@@ -138,6 +148,16 @@ function subStep(state, minutes, events, checkpoint) {
     state.npcs = [];
     state.today.ended = true;
   }
+  // 在籍低於 10 人：隨時檢查，立刻提早結束（§9）
+  const reason = gameOverReason(state);
+  if (reason) {
+    finishGame(state, 'gameover', reason);
+    events.push({ type: 'gameOver', reason });
+    return;
+  }
+  if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {
+    events.push({ type: 'weekEvaluated', record: evaluateWeek(state) }); // 週五 22:00
+  }
 }
 
 // 載入存檔或結算後：要顯示哪個擋住畫面的頁面（null = 繼續玩）
@@ -147,11 +167,15 @@ export function blockingScreen(state) {
   return null;
 }
 
-// 結算畫面按「繼續」：進入下一天；第 20 天之後遊戲結束
+// 結算畫面按「繼續」：進入下一天；週五結算決定提早結束 → Game Over；第 20 天之後正常結局
 export function advanceDay(state) {
-  if (!state.clock.ended) return state;
+  if (!state.clock.ended || state.finished) return state;
+  if (state.pendingGameOver) {
+    finishGame(state, 'gameover', state.pendingGameOver.reason);
+    return state;
+  }
   if (isLastDay(state.clock)) {
-    state.finished = true;
+    finishGame(state, 'graded');
     return state;
   }
   nextDay(state.clock);

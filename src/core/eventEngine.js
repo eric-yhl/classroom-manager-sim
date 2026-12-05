@@ -20,6 +20,7 @@ import {
 } from './students.js';
 import { teacherById, presentTeachers, removeFromStaff, slotCapacity, wantsUpstairs } from './teachers.js';
 import { spawnVisitor, sendTo, sendOut, npcById, SPOTS, hasArrived, travelMinutes } from './visitors.js';
+import { isTrashDay, trashRecord, setTrashStatus } from './goals.js';
 
 const E = CONFIG.events;
 const M = CONFIG.meetings;
@@ -62,13 +63,24 @@ const TILE_TARGETS = (() => {
     }
   }
   out.toilet = [{ floor: 2, x: 4, y: 12 }];
+  // 1F 店門口 E（倒垃圾：站在門口或面對門口都可以）
+  out.entrance = [];
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) if (FLOORS[1][y][x] === 'E') out.entrance.push({ floor: 1, x, y });
   return out;
 })();
-export const tileTargets = id => TILE_TARGETS[id] ?? [];
+// target 可以是陣列（例如倒垃圾的兩個垃圾桶）
+export const tileTargets = id => (Array.isArray(id) ? id.flatMap(x => TILE_TARGETS[x] ?? []) : TILE_TARGETS[id] ?? []);
+
+// 多個目標、已經處理過的跳過（inst.flags[目標] = true）
+function pendingTargets(inst, loc) {
+  const list = Array.isArray(loc.target) ? loc.target : [loc.target];
+  return loc.skipFlagged ? list.filter(t => !inst.flags[t]) : list;
+}
 
 const LOCATION_NAMES = {
   phone: '電話', copier: '影印機', poster: '海報區', bookshelf: '書櫃', meetingTable: '面談桌', backdoor: '暗門',
-  trash1F: '1F 垃圾桶', trashWC: '廁所垃圾桶', storage: '倉庫', counter: '櫃台', toilet: '廁所', seat: '座位',
+  trash1F: '垃圾桶', trashWC: '廁所垃圾桶', storage: '倉庫', counter: '櫃台', toilet: '廁所', seat: '座位',
+  entrance: '門口',
 };
 
 // 目前步驟的地點，解析成實際位置：{ kind, floor, tiles?, npc?, x, y }
@@ -81,11 +93,17 @@ export function stepLocation(state, inst) {
       return { kind: 'seat', floor: 2, x: sp.seat.x, y: sp.seat.y, tiles: [sp.seat] };
     }
     case 'tile': {
-      const tiles = tileTargets(loc.target);
-      const x0 = Math.min(...tiles.map(t => t.x));
-      const x1 = Math.max(...tiles.map(t => t.x));
-      const y0 = Math.min(...tiles.map(t => t.y));
-      return { kind: 'tile', floor: tiles[0].floor, x: (x0 + x1) / 2, y: y0, tiles, target: loc.target };
+      const targets = pendingTargets(inst, loc);
+      const tiles = tileTargets(targets);
+      if (!tiles.length) return { kind: 'tile', floor: null, tiles: [], target: loc.target };
+      // 目標分在兩層樓：標記畫在教室長這一層（這層有的話），不然畫在第一個
+      const p = state.player;
+      const floor = tiles.some(t => t.floor === p?.floor) ? p.floor : tiles[0].floor;
+      const here = tiles.filter(t => t.floor === floor);
+      const x0 = Math.min(...here.map(t => t.x));
+      const x1 = Math.max(...here.map(t => t.x));
+      const y0 = Math.min(...here.map(t => t.y));
+      return { kind: 'tile', floor, x: (x0 + x1) / 2, y: y0, tiles, target: loc.target };
     }
     case 'npc': {
       const npc = npcById(state, b.npcId);
@@ -103,7 +121,9 @@ export function stepLocation(state, inst) {
 export function locationLabel(state, inst) {
   const loc = stepOf(inst).location ?? { kind: 'global' };
   if (loc.kind === 'seat') return `2F 座位${inst.bind.seat}`;
-  if (loc.kind === 'tile') return `${tileTargets(loc.target)[0].floor}F ${LOCATION_NAMES[loc.target] ?? loc.target}`;
+  if (loc.kind === 'tile') {
+    return pendingTargets(inst, loc).map(t => `${tileTargets(t)[0].floor}F ${LOCATION_NAMES[t] ?? t}`).join('／') || '—';
+  }
   if (loc.kind === 'npc') {
     const npc = npcById(state, inst.bind.npcId);
     return npc ? `${npc.floor}F ${nameOfNpc(state, npc)}` : '—';
@@ -137,7 +157,8 @@ export function playerMatches(state, inst, player, { includeWaiting = false } = 
     const n = loc.npc;
     return (n.x === f.x && n.y === f.y) || (n.x === player.x && n.y === player.y);
   }
-  return loc.tiles.some(t => t.floor === player.floor && t.x === f.x && t.y === f.y);
+  // 面對目標；可以走上去的目標（門口）站在上面也算
+  return loc.tiles.some(t => t.floor === player.floor && ((t.x === f.x && t.y === f.y) || (t.x === player.x && t.y === player.y)));
 }
 
 // 玩家按互動鍵時要打開哪一個：面前的（座位、物件、人物）優先，其次整層、全館；同類依期限先後
@@ -188,6 +209,10 @@ export function fmt(state, inst, text) {
       case 'bookToday': return bt.today ? formatTime(bt.today) : '';
       case 'bookTomorrow': return bt.tomorrow ? formatTime(bt.tomorrow) : '';
       case 'tomorrowWord': return tomorrowWord(state);
+      case 'trashLeft': {
+        const left = pendingTargets(inst, { target: ['trashWC', 'trash1F'], skipFlagged: true });
+        return left.map(t => `${tileTargets(t)[0].floor}F ${LOCATION_NAMES[t]}`).join('、') || '沒有了';
+      }
       case 'apptTime': {
         const a = state.appointments.find(x => x.id === b.apptId);
         return a ? formatTime(a.minute) : '';
@@ -457,6 +482,19 @@ export const EFFECTS = {
     ins.flags[name] = true;
   },
   inspectionResult(ctx, opts) { inspectionResult(ctx.state, opts ?? {}, ctx.out); },
+  // 倒垃圾：收面前的垃圾桶（'facing'），面前沒有就收第一個還沒收的；或指定垃圾桶
+  collectBin(ctx, which) { collectBin(ctx.state, ctx.inst, which, ctx.out); },
+  trashDone(ctx) {
+    const { state, inst } = ctx;
+    const day = inst.bind.day ?? state.clock.day;
+    setTrashStatus(state, day, 'done', doneAt(state) - absMinute(day, 0));
+    ctx.out.push({ type: 'trashDone', day });
+  },
+  trashFailed(ctx) {
+    const { state, inst } = ctx;
+    setTrashStatus(state, inst.bind.day ?? state.clock.day, 'failed');
+    EFFECTS.allSeatedSatisfaction(ctx, CONFIG.goals.trashFailPenalty);
+  },
   // ── onStart 用 ──
   visitor(ctx, { look, spot }) {
     const rng = rngFor(ctx);
@@ -500,6 +538,48 @@ export function applyEffects(state, inst, effects, opts = {}) {
     fn(ctx, v);
   }
   return out;
+}
+
+// 花的時間（costMinutes）做完的絕對分鐘
+function doneAt(state) {
+  const p = state.player;
+  return nowAbs(state) + Math.max(0, (p.busyUntil ?? 0) - state.clock.minute);
+}
+
+const BINS = ['trashWC', 'trash1F'];
+
+function collectBin(state, inst, which, out) {
+  const left = BINS.filter(b => !inst.flags[b]);
+  if (!left.length) return;
+  let bin = BINS.includes(which) && left.includes(which) ? which : null;
+  if (!bin) {
+    const f = facingTile(state.player);
+    bin = left.find(b => tileTargets(b).some(t => t.floor === state.player.floor && t.x === f.x && t.y === f.y)) ?? left[0];
+  }
+  inst.flags[bin] = true;
+  state.bins ??= { trashWC: null, trash1F: null };
+  state.bins[bin] = doneAt(state);
+  refreshInspectionTrash(state);
+  out.push({ type: 'binCollected', bin });
+}
+
+// A1 的「垃圾」旗標：訪查前一天 19:00 之後、訪查之前，兩個垃圾桶都清空過（§7.2）
+export function refreshInspectionTrash(state) {
+  const ins = state.inspection;
+  if (!ins || ins.flags.trash) return;
+  const from = absMinute(ins.announcedDay, CONFIG.inspection.trashFrom);
+  const to = absMinute(ins.day, ins.minute);
+  const ok = BINS.every(b => state.bins?.[b] != null && state.bins[b] >= from - 1e-9 && state.bins[b] <= to + 1e-9);
+  if (ok) ins.flags.trash = true;
+}
+
+// 教室長手上提著幾袋垃圾（畫面用）
+export function carriedBags(state) {
+  let n = 0;
+  for (const i of state.events.active) {
+    if (i.defId === 'trashRun' || i.defId === 'prepTrash') n += BINS.filter(b => i.flags[b]).length;
+  }
+  return Math.min(2, n);
 }
 
 // S5：學生從廁所走回座位
@@ -624,6 +704,9 @@ export function choose(state, instId, index, opts = {}) {
   const next = branch?.next ?? c.next ?? null;
   if (next && state.events.active.includes(inst)) {
     inst.step = next;
+    // 步驟的 advance：條件都成立就直接進到下一步（倒垃圾：兩個垃圾桶都收了 → 門口）
+    const adv = stepOf(inst).advance;
+    if (adv && checkWhen(state, inst, adv.when)) inst.step = adv.to;
     out.push({ type: 'eventStep', id: inst.id, text });
   } else {
     finish(state, inst, success === false ? 'fail' : 'done', text, out);
@@ -792,6 +875,7 @@ function scheduleInspection(state, out) {
   const deadlineAbs = absMinute(day, C.minute);
   createInstance(state, 'prepPoster', {}, { deadlineAbs, out });
   createInstance(state, 'prepToilet', {}, { deadlineAbs, out });
+  refreshInspectionTrash(state); // 今天 19:00 後已經倒過垃圾了
   out.push({ type: 'notice', text: `明天（第${day}天）${formatTime(C.minute)} 訪查：整理海報區、打掃廁所、19:00 後倒垃圾。` });
 }
 
@@ -801,7 +885,10 @@ function inspectionTick(state, minute, out) {
   const C = CONFIG.inspection;
   if (!ins.trashSpawned && nowAbs(state) >= absMinute(ins.announcedDay, C.trashFrom) && nowAbs(state) < absMinute(ins.day, ins.minute)) {
     ins.trashSpawned = true;
-    createInstance(state, 'prepTrash', {}, { deadlineAbs: absMinute(ins.day, ins.minute), out });
+    // 訪查前一天剛好是倒垃圾日：倒垃圾就同時滿足，不另外產生整理任務（§7.2）
+    if (!isTrashDay(ins.announcedDay) && !ins.flags.trash) {
+      createInstance(state, 'prepTrash', {}, { deadlineAbs: absMinute(ins.day, ins.minute), out });
+    }
   }
   if (ins.status === 'scheduled' && state.clock.day === ins.day && minute >= ins.minute) {
     ins.status = 'visiting';
@@ -828,6 +915,15 @@ function inspectionResult(state, { escort = false }, out) {
       ? `訪查通過！${miss.length ? `（${miss.join('、')}沒做好，但你陪同說明過關了）` : '訪查員點點頭：「很整齊。」'}`
       : `訪查沒過：${miss.join('、')}不合格。家長群組開始流傳照片…`,
   });
+}
+
+// 倒垃圾（§8）：週二、週四 19:00 出現，19:30 前要拿到門口
+function trashTick(state, minute, out) {
+  const G = CONFIG.goals;
+  const day = state.clock.day;
+  if (minute !== G.trashMinute || !isTrashDay(day) || trashRecord(state, day)) return;
+  setTrashStatus(state, day, 'pending');
+  createInstance(state, 'trashRun', { day }, { deadlineAbs: absMinute(day, G.trashMinute + G.trashTimeout), out });
 }
 
 // 時段開始時老師不夠（T1 請假）：多出來的學生這堂沒人顧
@@ -893,6 +989,7 @@ export function tickEvents(state, minute) {
   uncoveredCheck(state, minute, out);
   spawnMeetingCalls(state, out);
   arriveAppointments(state, minute, out);
+  trashTick(state, minute, out);
   inspectionTick(state, minute, out);
   checkTriggers(state, minute, out);
   purgeWithdrawn(state, out);

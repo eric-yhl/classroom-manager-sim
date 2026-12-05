@@ -93,16 +93,42 @@ export const TASKS = [
         id: 'wc',
         location: { kind: 'tile', target: 'trashWC' },
         text: '2F 廁所的垃圾桶已經滿到蓋子關不起來了。',
-        choices: [{ text: '綁好垃圾袋', costMinutes: 3, next: 'main1F', result: '提著垃圾袋下樓吧。' }],
+        choices: [{ text: '綁好垃圾袋', costMinutes: 3, effects: { collectBin: 'trashWC' }, next: 'main1F', result: '提著垃圾袋下樓吧。' }],
       },
       {
         id: 'main1F',
         location: { kind: 'tile', target: 'trash1F' },
         text: '1F 垃圾桶裡有半個便當和一堆考卷。',
-        choices: [{ text: '一起綁好拿去門口', costMinutes: 3, effects: { inspectionFlag: 'trash' }, result: '兩個垃圾桶都清空了！' }],
+        choices: [{ text: '一起綁好拿去門口', costMinutes: 3, effects: { collectBin: 'trash1F' }, result: '兩個垃圾桶都清空了！' }],
       },
     ],
     onTimeout: { text: '垃圾來不及倒……' },
+  },
+
+  // ───────── 倒垃圾（§8，每週目標）─────────
+  // 週二、週四 19:00 由 eventEngine 產生，期限 19:30。兩個垃圾桶任意順序，最後拿到 1F 店門口。
+  {
+    id: 'trashRun',
+    category: 'task',
+    title: '倒垃圾',
+    timeoutMinutes: 30,
+    tags: [],
+    steps: [
+      {
+        id: 'collect',
+        location: { kind: 'tile', target: ['trashWC', 'trash1F'], skipFlagged: true },
+        text: '垃圾車 19:30 準時經過，不等人！還要收：{trashLeft}。',
+        choices: [{ text: '綁好垃圾袋提起來', costMinutes: 2, effects: { collectBin: 'facing' }, next: 'collect', result: '收好一袋。' }],
+        advance: { when: ['hasFlag:trashWC', 'hasFlag:trash1F'], to: 'door' },
+      },
+      {
+        id: 'door',
+        location: { kind: 'tile', target: 'entrance' },
+        text: '兩袋垃圾都在手上了，遠遠聽到〈少女的祈禱〉……',
+        choices: [{ text: '放到門口，等垃圾車', costMinutes: 1, effects: { trashDone: true }, result: '趕上了！清潔隊員比了個讚。' }],
+      },
+    ],
+    onTimeout: { effects: { trashFailed: true }, text: '垃圾車開走了……教室裡飄著一股味道，學生們皺起眉頭。' },
   },
   {
     id: 'inspectionVisit',

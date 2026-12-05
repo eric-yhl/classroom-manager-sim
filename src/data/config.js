@@ -93,5 +93,39 @@ export const CONFIG = {
   enroll: {
     satisfaction: 75, // 新生的初始滿意度
   },
+
+  // 每週目標（§8）
+  goals: {
+    // 難度表：面談數（陣列 = 隨機挑一個）、本週回數目標、在籍目標（比週一多幾人）
+    difficulty: {
+      normal: { interviews: [4, 5], sessions: 42, enrolledGain: 1 },
+      hard: { interviews: [5], sessions: 44, enrolledGain: 2 }, // A5 區管巡店扣分
+      easy: { interviews: [4], sessions: 41, enrolledGain: 1 }, // G8 區管稱讚
+    },
+    rotating: ['sessions', 'enrolled'], // 輪替目標：每週抽一項
+    trashTarget: 2,
+    trashWeekdays: [1, 3], // 週二、週四
+    trashMinute: hm(19),
+    trashTimeout: 30, // 19:30 前要倒完
+    trashFailPenalty: -10, // 沒倒完：當時在座位上的學生 −10%
+    weeklyPoints: [0, 3, 6, 10], // 達成 0／1／2／3 項
+    failedAtMost: 1, // 只達成 0–1 項 = 目標失敗
+  },
+
+  // 評分（§9）
+  score: {
+    perEnrol: 6,
+    enrolMax: 30,
+    satisfactionWeight: 0.3,
+    missionsMax: 10,
+    commentMin: -3,
+    commentMax: 3,
+    grades: [['S', 90], ['A', 75], ['B', 60], ['C', 40]], // 以下都是 D
+  },
+
+  gameOver: {
+    minEnrolled: 10, // 在籍低於 10 人 → 提早結束
+    failStreak: 2, // 連續 2 週目標失敗（第 1 週不算）
+  },
 };
 export { hm };
