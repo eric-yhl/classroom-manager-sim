@@ -18,7 +18,7 @@ import { createDialog } from './render/dialog.js';
 import { createEventLog, deadlineText } from './render/eventLog.js';
 import { drawEventMarkers, drawBusyBar } from './render/eventMarkers.js';
 import {
-  eventAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
+  eventAt, eventsAt, playerMatches, availableChoices, choose, cancelEvent, isBusy, stepText, titleOf,
   bookableStudents, startTask, spawnEvent, DEFS,
 } from './core/eventEngine.js';
 
@@ -101,7 +101,10 @@ function layout() {
   const logW = outside ? Math.min(240, space) : 220;
   logEl.style.width = `${logW}px`;
   logEl.style.left = `${outside ? r.left + r.cssW + 10 : r.left + r.cssW - logW - 6}px`;
-  logEl.style.top = `${outside ? r.top : r.top + 6}px`;
+  // 疊在地圖上時：放在右下角（往上展開），而且一進入這個模式就先收合，免得蓋住面談桌等地方
+  logEl.style.top = outside ? `${r.top}px` : 'auto';
+  logEl.style.bottom = outside ? 'auto' : `${box.height - (r.top + r.cssH) + 6}px`;
+  if (!outside && !logEl.classList.contains('overlay')) eventLog.setCollapsed(true);
   logEl.classList.toggle('overlay', !outside);
 }
 new ResizeObserver(layout).observe(stageEl);
@@ -188,14 +191,19 @@ input.onInteract(() => {
     toast(`${state.player.busyLabel ?? '處理中'}……`, 1200);
     return;
   }
+  const t = interactTarget(state.player);
+  if (t?.id === 'phone') {
+    openPhoneMenu();
+    return;
+  }
   const inst = eventAt(state, state.player);
   if (inst) {
     openEventDialog(inst);
     return;
   }
-  const t = interactTarget(state.player);
-  if (t?.id === 'phone') {
-    openPhoneMenu();
+  // 事件在這裡，但對方還在走過來（例如家長還沒走到面談桌）
+  if (eventsAt(state, state.player, { includeWaiting: true }).length) {
+    toast('對方還在走過來，等一下……', 1500);
     return;
   }
   toast(t ? `${t.name}（${t.floor}F）` : '這裡沒有東西', 1500);
@@ -235,11 +243,19 @@ function showEventDialog(inst) {
   });
 }
 
+// 電話選單：來電／待打的電話（事件、任務）在前面，再來是自己約面談
 function openPhoneMenu() {
+  const calls = eventsAt(state, state.player);
   ui.dialog = { type: 'phone' };
   dialog.show({
-    key: 'phone', kind: 'task', title: '電話', text: '拿起話筒。要打給誰呢？',
-    choices: [{ text: '約家長面談（學生清單）' }, { text: '放下話筒' }],
+    key: `phone:${calls.map(c => c.id).join(',')}`, kind: calls.some(c => c.kind === 'event') ? 'event' : 'task',
+    title: '電話',
+    text: calls.length ? `有 ${calls.length} 件電話要處理。` : '拿起話筒。要打給誰呢？',
+    choices: [
+      ...calls.map(c => ({ text: titleOf(state, c), meta: timerText(c), instId: c.id })),
+      { text: '約家長面談（學生清單）', action: 'students' },
+      { text: '放下話筒', action: 'close' },
+    ],
   });
 }
 
@@ -267,8 +283,12 @@ function pickChoice(i) {
   const m = dialog.model;
   if (!d || !m) return;
   if (d.type === 'phone') {
-    if (i === 0) openStudentList();
-    else closeDialog();
+    const c = m.choices[i];
+    const inst = c.instId && state.events.active.find(x => x.id === c.instId);
+    if (inst) openEventDialog(inst);
+    else if (c.action === 'students') openStudentList();
+    else if (c.action === 'close') closeDialog();
+    else openPhoneMenu(); // 那通電話已經沒了
     return;
   }
   if (d.type === 'students') {
@@ -285,6 +305,15 @@ function pickChoice(i) {
   const r = choose(state, inst.id, m.choices[i].index);
   if (!r.ok) {
     if (r.reason === 'busy') toast('還在忙，等一下……', 1200);
+    else if (r.reason === 'waiting') toast('對方還在走過來，等一下……', 1200);
+    else if (r.reason === 'invalid') {
+      toast('這個選項已經不能選了（時間過了），請重新選擇。', 2200);
+      showEventDialog(inst);
+    }
+    return;
+  }
+  if (r.dismissed) { // 「晚點再打」
+    closeDialog();
     return;
   }
   handleEvents(r.out);
@@ -320,12 +349,17 @@ function syncDialog() {
   const d = ui.dialog;
   if (!d || d.type !== 'event') return;
   const inst = state.events.active.find(x => x.id === d.instId);
+  // ephemeral（自己開的預約）不在 eventAt 裡，但人還在電話旁就繼續
   if (!inst || !playerMatches(state, inst, state.player)) {
     closeDialog();
     return;
   }
-  if (dialog.model?.key !== `${inst.id}:${inst.step}`) showEventDialog(inst);
-  else dialog.setTimer(timerText(inst));
+  // 選項（例如「約今天 14:40」）會隨時間改變：內容變了就重畫
+  const sig = availableChoices(state, inst).map(c => `${c.index}:${c.text}`).join('|');
+  if (dialog.model?.key !== `${inst.id}:${inst.step}` || d.sig !== sig) {
+    d.sig = sig;
+    showEventDialog(inst);
+  } else dialog.setTimer(timerText(inst));
 }
 
 function handleEvents(events) {
@@ -452,7 +486,7 @@ function render(now) {
   // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
   labelLayer.update(isBusy(state) ? NO_LABELS : visibleLabels(p, showAllLabels), cssScale, screenSize);
   hud.update(state, p.floor);
-  eventLog.update(state);
+  eventLog.update(state, now);
 
   if ((!ui.toast || now >= ui.toast.until) && ui.toasts.length) {
     while (ui.toasts.length > 1 && now - ui.toasts[0].at > 6000) ui.toasts.shift(); // 排太久的舊提示就跳過

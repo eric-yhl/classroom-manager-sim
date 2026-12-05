@@ -8,15 +8,20 @@ const COLORS = {
   task: { ring: '#4fb0ff', fill: '#eaf6ff', mark: '#2a6fb0', edge: '#243a52' },
 };
 
+// 泡泡底部最高到這裡：畫布上方只留 8px，第 0 列的物件（面談桌）標記要往下移到物件上，才不會被切掉
+export const MIN_BOTTOM = 26; // 泡泡在 11–26px：避開物件標籤（在畫布最上面約 0–10px）
+
 // 標記要畫在哪裡（邏輯像素，泡泡底部中央）
-function anchor(loc) {
+export function markerAnchor(loc) {
   const cx = Math.round((loc.x + 0.5) * T);
+  let bottom;
   switch (loc.kind) {
-    case 'seat': return { cx, bottom: loc.y * T - 15 }; // 愛心上方
-    case 'npc': return { cx, bottom: Math.round((loc.y + 1) * T) - 26 };
-    case 'tile': return { cx, bottom: loc.y * T - 3 };
-    default: return { cx, bottom: loc.y * T - 10 };
+    case 'seat': bottom = loc.y * T - 15; break; // 愛心上方
+    case 'npc': bottom = Math.round((loc.y + 1) * T) - 26; break;
+    case 'tile': bottom = loc.y * T - 3; break;
+    default: bottom = loc.y * T - 10;
   }
+  return { cx, bottom: Math.max(MIN_BOTTOM, bottom) };
 }
 
 function bubble(g, cx, bottom, c, flash) {
@@ -65,7 +70,7 @@ export function drawEventMarkers(g, state, floor, now) {
     const c = COLORS[inst.kind] ?? COLORS.event;
     const urgent = frac < 0.25;
     const pulse = Math.round(Math.sin(now / (urgent ? 110 : 220)) * 1.5);
-    const a = anchor(loc);
+    const a = markerAnchor(loc);
     const flash = urgent && Math.floor(now / 250) % 2 === 0;
     const b = bubble(g, a.cx, a.bottom + pulse, c, flash);
     ring(g, a.cx + 0.5, b.y + b.h / 2, 9, frac, urgent ? '#ffde59' : c.ring);

@@ -23,11 +23,13 @@ export function createEventLog(root, { onToggle } = {}) {
   head.addEventListener('mousedown', e => e.preventDefault());
   head.addEventListener('click', () => toggle());
 
-  function toggle() {
-    collapsed = !collapsed;
+  function setCollapsed(v) {
+    collapsed = v;
     root.classList.toggle('collapsed', collapsed);
     onToggle?.(collapsed);
   }
+  const toggle = () => setCollapsed(!collapsed);
+  let lastAt = -Infinity;
 
   function li(cls, parts) {
     const n = document.createElement('li');
@@ -43,7 +45,11 @@ export function createEventLog(root, { onToggle } = {}) {
 
   return {
     toggle,
-    update(state) {
+    setCollapsed,
+    // 每 250 ms（現實時間）最多檢查一次；內容沒變就不動 DOM
+    update(state, now = 0) {
+      if (now - lastAt < 250) return;
+      lastAt = now;
       const active = state.events.active.filter(i => !i.ephemeral)
         .sort((a, b) => a.deadlineAbs - b.deadlineAbs)
         .map(i => {
@@ -51,7 +57,7 @@ export function createEventLog(root, { onToggle } = {}) {
           return { k: i.kind, t: titleOf(state, i), loc: locationLabel(state, i), left: deadlineText(state, i), urgent: left <= 5 };
         });
       const hist = state.events.history.slice(0, 5);
-      const next = JSON.stringify([active, hist.map(h => [h.minute, h.title, h.outcome])]);
+      const next = `${active.map(a => `${a.t}|${a.loc}|${a.left}|${a.urgent}`).join('/')}#${hist.map(h => `${h.minute}${h.title}${h.outcome}`).join('/')}`;
       if (next === sig) return;
       sig = next;
       count.textContent = String(active.length);

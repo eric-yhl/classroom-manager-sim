@@ -135,3 +135,7 @@ canvas { image-rendering: pixelated; }
 .eventlist .h-timeout .who { color: #c0392b; }
 .eventlog:not(.has-events):not(.collapsed) .log-active { display: none; }
 .eventlog.overlay { opacity: .92; }
+/* 疊在地圖上（視窗窄）：右下角，往上展開 */
+.eventlog.overlay { display: flex; flex-direction: column-reverse; }
+.eventlog.overlay .log-caret { transform: rotate(180deg); }
+.eventlog.overlay.collapsed .log-caret { transform: rotate(90deg); }

@@ -62,6 +62,14 @@ T1 老師分手請假、T3 新老師面試＋試教、T4 老師從暗門偷溜�
 - 忙碌進度條：教室長頭上。
 - 滿意度跳字。
 
+## 實作紀錄（審查後）
+
+- **A1 沒有 `special` 處理函式**：訪查完全用宣告式效果完成——`scheduleInspection`（記錄 `state.inspection`、產生 `prepPoster`／`prepToilet`）、`inspectionFlag`（準備任務完成時設旗標；做完的時間超過訪查時間就不算）、`inspectionResult`（訪查員那一步：算分、套用全體滿意度、寫進 `state.inspections`）。19:00 後的 `prepTrash` 與隔天 15:00 的 `inspectionVisit` 由引擎的系統任務檢查產生。
+- 實際使用的效果名稱：`targetSatisfaction`、`nearbySatisfaction`、`allSeatedSatisfaction`、`allEnrolledSatisfaction`、`enroll`、`withdraw`、`weeklySessions`、`interviewsDone`、`meetingResolved`、`flag`、`dayFlag`、`teacherAbsent`、`teacherReturn`、`capacityBonus`（代課，整天）、`coverSlot`（教室長自己顧，只加那一堂）、`rescheduleOverflow`、`hireTeacher`、`npcGoto`、`visitorLeave`、`studentReturn`、`book`、`apptDone`、`apptMissed`、`scheduleInspection`、`inspectionFlag`、`inspectionResult`；`onStart` 專用：`visitor`、`applicant`、`sneakOut`、`studentAway`、`incident`。
+- 選項欄位另外有 `dismiss`（「晚點再打」：關掉對話框，什麼都不變）；步驟欄位 `waitFor: 'visitor'`（訪客走到面談桌之前不能處理）；定義欄位 `endsWithDay`（期限不超過當天 22:00）、`ephemeral`、`keepVisitor`。
+- **決定性**：學生「邏輯上坐好」看 `seatAt`（出發時間＋路徑長度÷速度；NPC 產生時補走這個小步多過的時間），S5 離座／回座看 `away`／`backAt`；老師的條件看派班表（`wantsUpstairs`），訪客看 `arriveAt`。畫面上的位置只是外觀。
+- 面談：同一位學生只會有一個預約；面談桌被佔用超過 `maxArrivalDelay`（60 分）家長改天再約；沒處理的面談在 22:00 逾時，任務回到待聯絡。休會學生的事件、預約、本週加課都會清掉。
+
 ## 除錯
 
 - `?debugEvent=S1`（可逗號分隔）：條件符合時強制產生該事件（每個檢查點重試，直到成功）。
