@@ -93,10 +93,11 @@ export function wantsUpstairs(staff, id, minute) {
   return false;
 }
 
+// 挑一個目的地：避開其他老師的目的地和它旁邊一格，免得兩個人疊在一起
 function goTo(state, npc, tiles) {
-  const taken = new Set(state.npcs.filter(n => n !== npc && n.kind === 'teacher')
-    .map(n => { const t = n.path[n.path.length - 1] ?? n; return `${t.floor}:${t.x},${t.y}`; }));
-  const free = tiles.filter(t => !taken.has(`${t.floor}:${t.x},${t.y}`));
+  const others = state.npcs.filter(n => n !== npc && n.kind === 'teacher').map(n => n.path[n.path.length - 1] ?? n);
+  const near = t => others.some(o => o.floor === t.floor && Math.abs(o.x - t.x) + Math.abs(o.y - t.y) <= 1);
+  const free = tiles.filter(t => !near(t));
   setPath(npc, pick(state.rng, free.length ? free : tiles), TEACHER_PATH);
 }
 

@@ -91,3 +91,19 @@ test('teachers go back to the rest area after their last slot', () => {
     assert.equal(tileAt(n.floor, n.x, n.y), 'R', `teacher ${n.ref} at ${n.floor}F ${n.x},${n.y}`);
   }
 });
+
+test('teachers on 2F keep at least one tile apart when standing still', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    const g = createGame({ managerId: 'female', seed });
+    for (const m of [17 * 60, 17 * 60 + 30, 19 * 60, 20 * 60 + 40]) {
+      runUntil(g, m);
+      const still = g.npcs.filter(n => n.kind === 'teacher' && n.floor === 2 && !n.path.length);
+      for (let i = 0; i < still.length; i++) {
+        for (let j = i + 1; j < still.length; j++) {
+          const d = Math.abs(still[i].x - still[j].x) + Math.abs(still[i].y - still[j].y);
+          assert.ok(d >= 2, `seed ${seed} at ${m}: teachers ${still[i].ref} and ${still[j].ref} too close`);
+        }
+      }
+    }
+  }
+});

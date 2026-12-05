@@ -28,15 +28,37 @@
 
     <section id="play" hidden>
       <div class="bar">
-        <span id="floor-label">1F</span>
+        <span id="floor-label" class="floor">1F</span>
+        <span id="hud-day" class="hud-day">第1天（第1週・星期一）</span>
+        <span id="hud-clock" class="hud-clock">14:00</span>
+        <span id="hud-slot" class="hud-slot"></span>
+        <span id="hud-enrolled" class="hud-stat"></span>
+        <span id="hud-weekly" class="hud-stat"></span>
+        <span id="hud-speed" class="hud-speed" title="除錯用時間倍率（網址參數 speed）" hidden></span>
+        <span id="offfloor" class="offfloor" hidden>⬆ 2F 有事件</span>
+        <span class="spacer"></span>
         <span class="hint">方向鍵／WASD 移動・空白鍵／E 互動</span>
-        <button id="labels-btn" type="button" aria-pressed="false">顯示標籤（L）</button>
+        <button id="labels-btn" type="button" aria-pressed="false" title="方向鍵／WASD 移動・空白鍵／E 互動">顯示標籤（L）</button>
       </div>
       <div class="stage">
         <div class="screen">
           <canvas id="game"></canvas>
           <div id="labels" aria-hidden="true"></div>
+          <div id="floaters" aria-hidden="true"></div>
           <div id="toast" hidden></div>
+        </div>
+      </div>
+      <div id="summary" class="modal" role="dialog" aria-modal="true" aria-labelledby="summary-title" hidden>
+        <div class="panel">
+          <h2 id="summary-title">今日結算</h2>
+          <div id="summary-body"></div>
+          <button id="summary-next" type="button">繼續（空白鍵）</button>
+        </div>
+      </div>
+      <div id="final" class="modal" role="dialog" aria-modal="true" aria-labelledby="final-title" hidden>
+        <div class="panel">
+          <h2 id="final-title">20 天結束</h2>
+          <div id="final-body"></div>
         </div>
       </div>
     </section>

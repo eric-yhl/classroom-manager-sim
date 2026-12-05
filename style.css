@@ -19,10 +19,17 @@ canvas { image-rendering: pixelated; }
 /* 遊戲畫面：佔滿整個視窗，畫布大小由 main.js 以整數倍計算 */
 #play { position: fixed; inset: 0; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 #play[hidden] { display: none; }
-.bar { display: flex; align-items: center; gap: 16px; width: 100%; max-width: 1180px; margin: 0 auto;
-  flex-wrap: wrap; }
-#floor-label { font-weight: bold; font-size: 20px; }
-.hint { opacity: .7; font-size: 14px; flex: 1; }
+.bar { display: flex; align-items: center; gap: 8px 14px; width: 100%; max-width: 1180px; margin: 0 auto;
+  flex-wrap: wrap; font-size: 15px; }
+.bar > span { white-space: nowrap; }
+.floor { font-weight: bold; font-size: 20px; min-width: 2.2em; }
+.hud-clock { font: bold 22px/1 ui-monospace, Consolas, monospace; color: #ffe6a0; letter-spacing: 1px; }
+.hud-slot { padding: 2px 10px; border-radius: 999px; background: var(--panel); font-size: 14px; }
+.hud-slot.live { background: #3d6b4a; color: #eaffea; }
+.hud-stat { padding: 2px 10px; border-radius: 6px; background: #332f3d; font-size: 14px; }
+.hud-speed { color: #ff9a9a; font-size: 13px; }
+.offfloor { color: #ffe6a0; font-weight: bold; }
+.spacer { flex: 1; }
 #labels-btn { font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
   border: 2px solid #5a5468; border-radius: 6px; padding: 2px 12px; cursor: pointer; }
 #labels-btn[aria-pressed="true"] { border-color: var(--accent); background: #5a3a4e; }
@@ -37,3 +44,37 @@ canvas { image-rendering: pixelated; }
 .lbl.focus { font-size: 15px; background: #fff3d6; color: #4a3428; border: 2px solid #4a3428; z-index: 1; }
 #toast { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
   background: rgba(0,0,0,.75); padding: 6px 14px; border-radius: 6px; }
+
+#floaters { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.floater { position: absolute; transform: translate(-50%, -100%); font-weight: bold; font-size: 16px;
+  color: #7dff9a; text-shadow: 0 1px 0 #1b3a22, 1px 0 0 #1b3a22, -1px 0 0 #1b3a22, 0 -1px 0 #1b3a22;
+  animation: float-up 1.4s ease-out forwards; white-space: nowrap; }
+.floater.down { color: #ff8c8c; text-shadow: 0 1px 0 #4a1b1b, 1px 0 0 #4a1b1b, -1px 0 0 #4a1b1b, 0 -1px 0 #4a1b1b; }
+@keyframes float-up { from { opacity: 1; margin-top: 0; } 70% { opacity: 1; } to { opacity: 0; margin-top: -28px; } }
+
+/* 今日結算／20 天結束 */
+.modal { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(20, 16, 26, .6); z-index: 10; }
+.modal[hidden] { display: none; }
+.panel { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto;
+  background: #fff3d6; color: #4a3428; border: 4px solid #4a3428; border-radius: 10px;
+  box-shadow: 0 0 0 4px #fff3d6, 0 12px 40px rgba(0,0,0,.5); padding: 18px 22px; }
+.panel h2 { margin: 0 0 12px; font-size: 22px; }
+.panel h3 { margin: 14px 0 6px; font-size: 15px; color: #7a5a44; }
+.panel p { margin: 4px 0; }
+.kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.kpi { background: #f6e2b8; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; }
+.kpi-label { font-size: 13px; color: #7a5a44; }
+.kpi strong { font-size: 20px; }
+.changes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; font-size: 14px; }
+.changes li { display: flex; gap: 8px; }
+.changes .who { min-width: 3em; font-weight: bold; }
+.changes .val { color: #7a5a44; font-variant-numeric: tabular-nums; }
+.changes .delta { margin-left: auto; font-weight: bold; }
+.delta.up { color: #2f7a3e; } .delta.down { color: #c0392b; }
+.muted { color: #9a8070; } .bad { color: #c0392b; font-weight: bold; } .warn { color: #b06a10; font-weight: bold; }
+.next { margin-top: 12px !important; font-weight: bold; }
+#summary-next { margin-top: 14px; width: 100%; font: inherit; font-weight: bold; font-size: 17px; padding: 8px;
+  color: #fff8ec; background: #4a3428; border: none; border-radius: 8px; cursor: pointer; }
+#summary-next:hover, #summary-next:focus-visible { background: #6d4b3d; outline: 3px solid var(--accent); }
+.hint { opacity: .6; font-size: 13px; }
+@media (max-width: 1100px) { .hint { display: none; } }

@@ -1,20 +1,29 @@
 import { MANAGERS } from './data/characters.js';
-import { START, MAP_W, MAP_H } from './data/maps.js';
+import { MAP_W, MAP_H } from './data/maps.js';
 import { CONFIG } from './data/config.js';
 import { tryMove, interactTarget, pickMoveDir } from './core/movement.js';
 import { computeLayout } from './core/viewport.js';
 import { visibleLabels } from './core/labels.js';
+import { createGame, stepGame, advanceDay } from './core/state.js';
 import { createInput } from './input.js';
 import { drawSprite } from './render/sprites.js';
 import { rowsCanvas } from './render/spriteCache.js';
 import { drawFloor, floorProps, TILE_PX } from './render/mapRenderer.js';
 import { drawEntities } from './render/scene.js';
 import { createLabelLayer } from './render/labels.js';
+import { npcEntities, drawHearts } from './render/npcs.js';
+import { createFloaterLayer } from './render/floaters.js';
+import { createHud } from './render/hud.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
 const LOGICAL_W = MAP_W * TILE_PX;
 const LOGICAL_H = MAP_H * TILE_PX + TOP_MARGIN;
+
+// 除錯用網址參數：?speed=20 讓遊戲時間快 20 倍（只影響遊戲時鐘與 NPC，不影響教室長走路）；?seed=123 固定亂數種子
+const params = new URLSearchParams(location.search);
+const SPEED = Math.min(200, Math.max(0.1, Number(params.get('speed')) || 1));
+const SEED = Number.parseInt(params.get('seed'), 10) || (Date.now() >>> 0);
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -22,21 +31,29 @@ const stageEl = document.querySelector('.stage');
 const screenEl = document.querySelector('.screen');
 const labelsBtn = document.getElementById('labels-btn');
 const labelLayer = createLabelLayer(document.getElementById('labels'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
+const floaters = createFloaterLayer(document.getElementById('floaters'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
+const hud = createHud();
+const toastEl = document.getElementById('toast');
+if (SPEED !== 1) {
+  const badge = document.getElementById('hud-speed');
+  badge.textContent = `×${SPEED}`;
+  badge.hidden = false;
+}
 
-let game = null;
+let state = null;   // 遊戲狀態（可序列化，core/state.js）
+let manager = null; // 角色資料（含像素圖），不存進狀態
+// 只跟畫面有關、不存檔的東西：玩家走路補間、提示、對話框
+const ui = { anim: null, toast: null, stairLock: null, modal: null, lastNow: null };
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
 let screenSize = { w: 0, h: 0 }; // 畫面的 CSS 大小
-const input = createInput(window, { isActive: () => game !== null });
-const floorLabelEl = document.getElementById('floor-label');
-const toastEl = document.getElementById('toast');
-let lastFloorText = '';
 let lastToastText = null;
+const input = createInput(window, { isActive: () => state !== null });
 
 // 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
 function layout() {
-  if (!game) return;
+  if (!state) return;
   const box = stageEl.getBoundingClientRect();
   const r = computeLayout({
     boxW: box.width, boxH: box.height, boxLeft: box.left, boxTop: box.top,
@@ -83,13 +100,8 @@ function setupSelect() {
 }
 
 function start(id) {
-  game = {
-    manager: MANAGERS[id],
-    player: { ...START, facing: 'down' },
-    anim: null,
-    toast: null,
-    stairLock: null,
-  };
+  manager = MANAGERS[id];
+  state = createGame({ managerId: id, seed: SEED });
   document.getElementById('select').hidden = true;
   document.getElementById('play').hidden = false;
   layout();
@@ -105,34 +117,75 @@ labelsBtn.addEventListener('click', () => {
   labelsBtn.blur(); // 不然之後按空白鍵會再按到這個按鈕
 });
 
+// 今日結算 → 下一天（第 20 天之後顯示結束畫面）
+function continueDay() {
+  if (ui.modal !== 'summary') return;
+  hud.hideSummary();
+  advanceDay(state);
+  if (state.finished) {
+    ui.modal = 'final';
+    hud.showFinal(state);
+    return;
+  }
+  ui.modal = null;
+  ui.anim = null;
+  ui.stairLock = null;
+  ui.toast = null;
+  floaters.clear();
+}
+document.getElementById('summary-next').addEventListener('click', e => {
+  e.preventDefault();
+  continueDay();
+});
+
 input.onInteract(() => {
-  if (!game) return;
-  const t = interactTarget(game.player);
-  game.toast = {
+  if (!state) return;
+  if (ui.modal === 'summary') {
+    continueDay();
+    return;
+  }
+  if (ui.modal) return;
+  const t = interactTarget(state.player);
+  ui.toast = {
     text: t ? `${t.name}（${t.floor}F）` : '這裡沒有東西',
     until: performance.now() + 1500,
   };
 });
 
-function update(now) {
-  if (!game) return;
-  if (game.anim && now >= game.anim.end) game.anim = null;
-  if (game.anim) return;
+function handleEvents(events) {
+  for (const e of events) {
+    if (e.type === 'satisfaction' && e.floor === state.player.floor) {
+      const sign = e.delta >= 0 ? '+' : '';
+      floaters.spawn(`${sign}${e.delta}%`, e.x, e.y - 0.6, cssScale, e.delta >= 0 ? 'up' : 'down');
+    } else if (e.type === 'dayEnded') {
+      ui.modal = 'summary';
+      ui.anim = null;
+      hud.showSummary(state);
+    }
+  }
+}
+
+function updatePlayer(now) {
+  if (ui.anim && now >= ui.anim.end) ui.anim = null;
+  if (ui.anim || ui.modal) return;
   const pressed = input.consumePressed();
-  const pick = pickMoveDir({ held: input.currentDir(), pressed, stairLock: game.stairLock });
-  game.stairLock = pick.stairLock;
+  const pick = pickMoveDir({ held: input.currentDir(), pressed, stairLock: ui.stairLock });
+  ui.stairLock = pick.stairLock;
   const dir = pick.dir;
   if (!dir) return;
-  const before = game.player;
+  const before = state.player;
   const after = tryMove(before, dir);
-  game.player = after;
+  state.player = after;
   const sameFloorMove = after.floor === before.floor && (after.x !== before.x || after.y !== before.y);
   const floorChanged = after.floor !== before.floor;
-  if (floorChanged) game.stairLock = dir;
+  if (floorChanged) {
+    ui.stairLock = dir;
+    floaters.clear();
+  }
   if (sameFloorMove || floorChanged) {
-    const dur = 1000 / (CONFIG.walkTilesPerSecond * game.manager.traits.speedMult);
+    const dur = 1000 / (CONFIG.walkTilesPerSecond * manager.traits.speedMult);
     // 換層時不做補間，只等同樣的時間，避免按住方向鍵時連續換層
-    game.anim = {
+    ui.anim = {
       fromX: sameFloorMove ? before.x : after.x,
       fromY: sameFloorMove ? before.y : after.y,
       start: now,
@@ -141,42 +194,56 @@ function update(now) {
   }
 }
 
-function playerEntity(now) {
-  const p = game.player;
-  const m = game.manager;
-  let x = p.x;
-  let y = p.y;
-  if (game.anim) {
-    const k = Math.min(1, (now - game.anim.start) / (game.anim.end - game.anim.start));
-    x = game.anim.fromX + (p.x - game.anim.fromX) * k;
-    y = game.anim.fromY + (p.y - game.anim.fromY) * k;
-  }
-  const bob = game.anim ? Math.floor(now / 100) % 2 : 0;
-  const px = Math.round(x * TILE_PX);
-  const feet = Math.round(y * TILE_PX) + TILE_PX;
-  const img = rowsCanvas(m.sprite, m.palette);
-  return { kind: 'player', y: feet, z: 1, draw: g => g.drawImage(img, px, feet - img.height - bob) };
+function update(now) {
+  if (!state) return;
+  const dt = ui.lastNow === null ? 0 : now - ui.lastNow;
+  ui.lastNow = now;
+  // 對話框開著或分頁在背景時，遊戲時間暫停（advanceClock 也會限制單一畫面的時間）
+  if (!ui.modal && !document.hidden) handleEvents(stepGame(state, dt, { speed: SPEED }));
+  updatePlayer(now);
 }
 
+function playerEntity(now) {
+  const p = state.player;
+  let x = p.x;
+  let y = p.y;
+  if (ui.anim) {
+    const k = Math.min(1, (now - ui.anim.start) / (ui.anim.end - ui.anim.start));
+    x = ui.anim.fromX + (p.x - ui.anim.fromX) * k;
+    y = ui.anim.fromY + (p.y - ui.anim.fromY) * k;
+  }
+  const bob = ui.anim ? Math.floor(now / 100) % 2 : 0;
+  const px = Math.round(x * TILE_PX);
+  const feet = Math.round(y * TILE_PX) + TILE_PX;
+  const img = rowsCanvas(manager.sprite, manager.palette);
+  return { kind: 'player', y: feet, z: 2, draw: g => g.drawImage(img, px, feet - img.height - bob) };
+}
+
+// 每一格重複使用的陣列，避免一直配置新的
+const entities = [];
+const seated = [];
+
 function render(now) {
-  if (!game) return;
-  const p = game.player;
+  if (!state) return;
+  const p = state.player;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = '#2a2833';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, TOP_MARGIN * pixelScale);
   ctx.imageSmoothingEnabled = false;
   drawFloor(ctx, p.floor);
-  drawEntities(ctx, [...floorProps(p.floor), playerEntity(now)]);
+  entities.length = 0;
+  seated.length = 0;
+  for (const e of floorProps(p.floor)) entities.push(e);
+  npcEntities(state, p.floor, now, entities, seated);
+  entities.push(playerEntity(now));
+  drawEntities(ctx, entities);
+  drawHearts(ctx, state, seated);
 
   labelLayer.update(visibleLabels(p, showAllLabels), cssScale, screenSize);
+  hud.update(state, p.floor);
 
-  const floorText = `${p.floor}F`;
-  if (floorText !== lastFloorText) {
-    floorLabelEl.textContent = floorText;
-    lastFloorText = floorText;
-  }
-  const toastText = game.toast && now < game.toast.until ? game.toast.text : null;
+  const toastText = ui.toast && now < ui.toast.until ? ui.toast.text : null;
   if (toastText !== lastToastText) {
     if (toastText === null) {
       toastEl.hidden = true;
@@ -193,6 +260,12 @@ function frame(now) {
   render(now);
   requestAnimationFrame(frame);
 }
+
+// 從背景回來時不要把隱藏期間的時間算進去
+document.addEventListener('visibilitychange', () => { ui.lastNow = null; });
+
+// 除錯：?debug=1 時可以從主控台讀遊戲狀態（window.__game.state）
+if (params.has('debug')) window.__game = { get state() { return state; } };
 
 setupSelect();
 requestAnimationFrame(frame);
