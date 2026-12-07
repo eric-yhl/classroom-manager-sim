@@ -59,8 +59,8 @@ export const CONFIG = {
     checkEveryMinutes: 5, // 每 5 遊戲分鐘檢查一次觸發／逾時（期限也都對齊這個間隔）
     maxActive: 3, // 同時最多幾個「事件」（系統任務另計）
     maxActiveDuringTrash: 2, // 倒垃圾進行中（週二、週四 19:00–19:30）同時最多幾個事件
-    positiveScale: 0.5, // 事件讓學生滿意度上升的幅度 × 這個倍數（平衡用，扣分不受影響）
-    perDayScale: 1.25, // 所有事件的 trigger.perDay × 這個倍數（平衡用）
+    positiveScale: 0.25, // 事件讓學生滿意度上升的幅度 × 這個倍數（平衡用，扣分不受影響；對話框暫停後 0.5 → 0.25）
+    perDayScale: 1.5, // 所有事件的 trigger.perDay × 這個倍數（平衡用；對話框暫停後 1.25 → 1.5，同時發生的事件多一點）
     minGapMinutes: 15, // 兩次觸發至少間隔
     studentEndBuffer: 15, // 要學生坐在座位上的事件：離下課不到 15 分鐘就不觸發（各事件可用 trigger.endBuffer 改）
     nearbyRadius: 2, // nearbySatisfaction：座位 2 格內（切比雪夫距離）

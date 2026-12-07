@@ -47,7 +47,7 @@ test('P6: the parent grabs you – locked for 30 game minutes, big satisfaction 
   assert.ok(inst);
   const st = studentById(g, inst.bind.studentId);
   const before = st.satisfaction;
-  runUntil(g, hm(15, 15)); // 家長走到門口
+  runUntil(g, hm(15, 5)); // 家長在門口（P6 期限 10 分，要在期限前）
   const m0 = g.clock.minute;
   const r = choose(g, inst.id, 0);
   assert.ok(r.ok);
@@ -59,12 +59,12 @@ test('P6: the parent grabs you – locked for 30 game minutes, big satisfaction 
   const other = spawnEvent(g, 'A3');
   assert.equal(choose(g, other.id, 0).reason, 'busy');
   const npc = () => g.npcs.find(n => n.id === inst.bind.npcId);
-  runUntil(g, hm(15, 40));
+  runUntil(g, hm(15, 30));
   assert.ok(isBusy(g));
   assert.ok(npc() && !npc().leaving, 'still chatting');
-  runUntil(g, hm(15, 46));
+  runUntil(g, hm(15, 36));
   assert.ok(!isBusy(g));
-  runUntil(g, hm(15, 51)); // 計時器在下一個檢查點
+  runUntil(g, hm(15, 41)); // 計時器在下一個檢查點
   assert.ok(!npc() || npc().leaving, 'the parent leaves after the chat');
   // 存讀檔中途也一樣（計時器是狀態）
   assert.deepEqual(deserialize(serialize(g)).timers, g.timers);
@@ -74,14 +74,14 @@ test('P6: trying to escape and failing still locks you; escaping works sometimes
   const g = quiet(6);
   runUntil(g, hm(15));
   const inst = spawnEvent(g, 'P6');
-  runUntil(g, hm(15, 15));
+  runUntil(g, hm(15, 5));
   const m0 = g.clock.minute;
   choose(g, inst.id, 1, { rng: rigged(false, 0.4) });
   assert.equal(g.player.busyUntil, m0 + CONFIG.specials.chatLockMinutes);
   const g2 = quiet(6);
   runUntil(g2, hm(15));
   const i2 = spawnEvent(g2, 'P6');
-  runUntil(g2, hm(15, 15));
+  runUntil(g2, hm(15, 5));
   const m1 = g2.clock.minute;
   choose(g2, i2.id, 1, { rng: rigged(true, 0.4) });
   assert.equal(g2.player.busyUntil, m1 + 1);
@@ -367,9 +367,9 @@ test('G4 old notes: reading them sets a global flag that unlocks a hidden option
 test('A5: the district manager finds unhandled events → seated students lose satisfaction, next Monday is hard', () => {
   const g = quiet(21);
   runUntil(g, hm(17));
-  spawnEvent(g, 'A3');
-  spawnEvent(g, 'S1');
+  const open = [spawnEvent(g, 'A3'), spawnEvent(g, 'S1')];
   const a5 = spawnEvent(g, 'A5');
+  for (const i of open) i.deadlineAbs = a5.deadlineAbs + 30; // 區管來的時候還開著（不受各事件期限長短影響）
   assert.equal(eventAt(g, { ...g.player, floor: 1, x: 6, y: 6, facing: 'down' })?.id, a5.id, 'global: handled from anywhere');
   const timeouts = (g.tally.timeouts ?? []).length;
   runUntil(g, hm(17, 26));

@@ -90,7 +90,7 @@ test('P4: after class the student waits at the entrance until picked up', () => 
   assert.ok(inst);
   const s = g.today.sessions.find(x => x.studentId === inst.bind.studentId && x.status === 'waiting');
   assert.ok(s, 'session is waiting');
-  runUntil(g, hm(18, 20));
+  runUntil(g, hm(18) + DEFS.get('P4').timeoutMinutes - 5); // 期限前
   const npc = g.npcs.find(n => n.id === inst.bind.npcId);
   assert.ok(npc && npc.floor === 1, 'still in the shop');
   assert.ok(g.events.active.includes(inst));
@@ -217,7 +217,7 @@ test('P10 only on rainy days; lending the umbrella turns the parent into the umb
   assert.ok(inst);
   const npc = g.npcs.find(n => n.id === inst.bind.npcId);
   assert.equal(npc.ref, 'wetParent');
-  runUntil(g, hm(18, 10));
+  runUntil(g, hm(18) + DEFS.get('P10').timeoutMinutes - 5); // 期限前
   choose(g, inst.id, 0);
   assert.equal(npc.ref, 'umbrellaParent');
   assert.ok(npc.leaving);
