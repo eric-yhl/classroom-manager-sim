@@ -105,3 +105,24 @@ const BLOCKED_SET = new Set(Object.entries(BLOCKED_DECOR).flatMap(([f, list]) =>
 export function isDecorBlocked(floor, x, y) {
   return BLOCKED_SET.has(`${floor}:${x},${y}`);
 }
+
+// 有牆圍起來的房間：房間格和外面的格子之間是牆，只能從門（一對格子）進出
+export const WALLED_ROOMS = [
+  { floor: 2, tiles: 'Tg', door: { inside: [5, 10], outside: [5, 9] } }, // 2F 廁所，門在上方中間
+];
+const inRoom = (room, floor, x, y) => floor === room.floor && room.tiles.includes(tileAt(floor, x, y));
+const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+
+export function isRoomDoor(floor, x1, y1, x2, y2) {
+  return WALLED_ROOMS.some(r => r.floor === floor && (
+    (same(r.door.inside, [x1, y1]) && same(r.door.outside, [x2, y2])) ||
+    (same(r.door.inside, [x2, y2]) && same(r.door.outside, [x1, y1]))));
+}
+
+// 從 (x1,y1) 走到相鄰的 (x2,y2) 會不會撞到房間的牆
+export function edgeBlocked(floor, x1, y1, x2, y2) {
+  for (const r of WALLED_ROOMS) {
+    if (inRoom(r, floor, x1, y1) !== inRoom(r, floor, x2, y2) && !isRoomDoor(floor, x1, y1, x2, y2)) return true;
+  }
+  return false;
+}

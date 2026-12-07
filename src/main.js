@@ -95,7 +95,7 @@ const ui = {
   saveWarned: false,
 };
 // 會讓遊戲時間暫停的「擋住整個畫面」的頁面。
-// 注意：事件的對話框（之後的階段）不可以放進來——設計文件 §3：對話框開啟時時鐘不暫停。
+// 事件對話框另外處理：CONFIG.dialogPausesClock 時，對話框開著也暫停（見 update）。
 const PAUSING_SCREENS = new Set(['summary', 'final', 'title', 'help']);
 const DEBUG = params.has('debug');
 let showAllLabels = false;
@@ -127,11 +127,11 @@ function toggleInbox() {
 }
 // ───────── 操作說明（H 或上方列的「？」）：暫停中的說明視窗 ─────────
 const helpEl = document.getElementById('help');
-// 對話框開著時不能開（說明會暫停時鐘，對話框不可以有暫停）。忙碌中（頭上的進度條）可以開：整個遊戲一起停，沒有可以偷看的選項。
+// 對話框開著時不能開（兩個視窗疊在一起按鍵會混亂；對話框本身已經會暫停時間）。忙碌中（頭上的進度條）可以開：整個遊戲一起停，沒有可以偷看的選項。
 function openHelp() {
   if (!state || ui.modal) return;
   if (dialog.open) {
-    toast('先處理對話框（Esc 離開），再按 H 看說明。', 1800, { now: true });
+    toast('先關掉對話框（Esc），再按 H 看說明。', 1800, { now: true });
     return;
   }
   ui.modal = 'help';
@@ -166,7 +166,7 @@ const TUTORIAL = [
   { minute: hm(14, 15), text: '走到 1F 電話旁按空白鍵，可以主動約家長面談（約在 14:00–16:30）。每週要面談 4–5 位。' },
   { minute: hm(15, 30), text: '週二、週四 19:00 記得倒垃圾：2F 廁所和 1F 的垃圾桶，19:30 前拿到門口。' },
   { minute: hm(16, 20), text: '16:30 學生開始上課。地圖上的「！」是要處理的事，旁邊的圈圈是剩下的時間。' },
-  { minute: hm(17, 30), text: '對話框開著時時間不會停！先走過去、看清楚再選。J 可以看事件紀錄。' },
+  { minute: hm(17, 30), text: '對話框開著時時間會暫停，可以慢慢看完再選；走路和選項花的時間照算。J 可以看事件紀錄。' },
 ];
 const TUTORIAL_FIRST_EVENT = '「！」出現了：走到旁邊（面對它）按空白鍵處理。在另一層樓的事看上方的提示。';
 function tutorialTick() {
@@ -548,7 +548,7 @@ function toast(text, ms = 2200, { tip = false, now: urgent = false } = {}) {
   } else ui.toast = { text, until: now + ms };
 }
 
-// ───────── 對話框（不暫停時鐘） ─────────
+// ───────── 對話框（開著時暫停時鐘，CONFIG.dialogPausesClock） ─────────
 function choiceMeta(c) {
   const parts = [];
   if (c.cost > 0) parts.push(`${Math.round(c.cost)} 分`);
@@ -839,8 +839,9 @@ function update(now) {
   if (!state) return;
   const dt = ui.lastNow === null ? 0 : now - ui.lastNow;
   ui.lastNow = now;
-  // 只有擋住畫面的頁面（結算、結束、標題）或分頁在背景時，遊戲時間才暫停（單一畫面的時間另有上限）
-  if (!PAUSING_SCREENS.has(ui.modal) && !document.hidden) handleEvents(stepGame(state, dt, { speed: ui.speed }));
+  // 擋住畫面的頁面（結算、結束、標題、說明）、對話框開著、或分頁在背景時，遊戲時間暫停（單一畫面的時間另有上限）
+  const dialogPause = CONFIG.dialogPausesClock && dialog.open;
+  if (!PAUSING_SCREENS.has(ui.modal) && !dialogPause && !document.hidden) handleEvents(stepGame(state, dt, { speed: ui.speed }));
   if (ui.debugQueue.length && !ui.modal) {
     ui.debugQueue = ui.debugQueue.filter(id => {
       const out = [];

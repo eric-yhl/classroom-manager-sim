@@ -88,3 +88,35 @@ test('only teachers may use the back door', () => {
 test('path to the current tile is empty', () => {
   assert.deepEqual(findPath({ floor: 1, x: 6, y: 1 }, { floor: 1, x: 6, y: 1 }), []);
 });
+
+// 2F 廁所有牆：只能從上方中間的門 (5,9)↔(5,10) 進出（使用者 2026-12-07：廁所不能直接穿過去）
+test('2F toilet: walls on every side except the top-middle door', async () => {
+  const { edgeBlocked } = await import('../src/data/maps.js');
+  // 門
+  assert.equal(edgeBlocked(2, 5, 9, 5, 10), false);
+  assert.equal(edgeBlocked(2, 5, 10, 5, 9), false);
+  // 上方其他格、左右兩側都是牆
+  for (const [a, b] of [[[4, 9], [4, 10]], [[6, 9], [6, 10]], [[3, 10], [4, 10]], [[7, 10], [6, 10]], [[7, 11], [6, 11]]]) {
+    assert.equal(edgeBlocked(2, ...a, ...b), true, `${a}->${b}`);
+    assert.equal(edgeBlocked(2, ...b, ...a), true, `${b}->${a}`);
+  }
+  // 玩家從右邊直接走不進去，從門可以
+  assert.deepEqual(tryMove({ floor: 2, x: 7, y: 11, facing: 'left' }, 'left'), { floor: 2, x: 7, y: 11, facing: 'left' });
+  assert.equal(tryMove({ floor: 2, x: 5, y: 9, facing: 'down' }, 'down').y, 10);
+  // 房間裡面可以自由走
+  assert.equal(tryMove({ floor: 2, x: 5, y: 10, facing: 'left' }, 'left').x, 4);
+});
+
+test('2F toilet: paths in and out go through the door, never across a wall', async () => {
+  const { edgeBlocked } = await import('../src/data/maps.js');
+  const path = findPath({ floor: 2, x: 7, y: 11 }, { floor: 2, x: 4, y: 11 });
+  assert.ok(path, 'toilet reachable');
+  let prev = { floor: 2, x: 7, y: 11 };
+  for (const p of path) {
+    assert.equal(edgeBlocked(2, prev.x, prev.y, p.x, p.y), false, `${prev.x},${prev.y}->${p.x},${p.y}`);
+    prev = p;
+  }
+  assert.ok(path.some(p => p.x === 5 && p.y === 9), 'goes via the door');
+  // 1F 樓梯走得到廁所（不會被牆關住）
+  assert.ok(findPath({ floor: 1, x: 6, y: 1 }, { floor: 2, x: 4, y: 11 }));
+});

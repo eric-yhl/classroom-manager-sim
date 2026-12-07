@@ -1,6 +1,6 @@
 // 純函式：格子上的最短路徑（BFS），可以跨樓梯。
 // 節點 { floor, x, y }。踩上樓梯格 U 之後，下一步一定是另一層的抵達格（跟玩家一樣）。
-import { tileAt, ARRIVAL, MAP_W, MAP_H } from '../data/maps.js';
+import { tileAt, ARRIVAL, MAP_W, MAP_H, edgeBlocked } from '../data/maps.js';
 import { isWalkable } from './movement.js';
 
 const STEPS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
@@ -16,7 +16,7 @@ export function neighbors(n, opts = {}) {
     const x = n.x + dx;
     const y = n.y + dy;
     if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
-    if (isWalkable(n.floor, x, y, opts)) out.push({ floor: n.floor, x, y });
+    if (isWalkable(n.floor, x, y, opts) && !edgeBlocked(n.floor, n.x, n.y, x, y)) out.push({ floor: n.floor, x, y });
   }
   return out;
 }
