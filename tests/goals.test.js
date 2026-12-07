@@ -102,8 +102,10 @@ test('weekly points: 3 → 10, 2 → 6, 1 → 3, 0 → 0', () => {
 
 test('Friday 22:00 evaluates the week once and stores history', () => {
   const g = createGame({ managerId: 'female', seed: 7 });
-  for (let d = 1; d <= 4; d++) { endDay(g); advanceDay(g); }
+  // 隨機事件關掉：颱風（A7）停掉週五的話，週次會在停課快轉時就先結算（跟事件頻率有關，不是這裡要測的）
+  for (let d = 1; d <= 4; d++) { g.events.noTriggers = true; endDay(g); advanceDay(g); }
   assert.equal(g.goalHistory.length, 0);
+  g.events.noTriggers = true;
   g.week.interviewsDone = 9; // 面談達成；倒垃圾沒有人倒 → 失敗
   const ev = runUntil(g, 23 * 60, { speed: 50 });
   const w = ev.find(e => e.type === 'weekEvaluated');

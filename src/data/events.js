@@ -19,7 +19,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '{teacher}老師分手請假',
     trigger: { window: BEFORE_CLASS, perDay: 0.18, maxPerDay: 1, bonus: 'teacherLeave', requires: ['teacherResting', 'teachersGrumpy'] },
-    timeoutMinutes: 40, // 休息區 → 電話 →（2F 顧班）
+    timeoutMinutes: 25, // 休息區 → 電話 →（2F 顧班）
     tags: [],
     steps: [
       {
@@ -67,7 +67,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '新老師面試＋試教',
     trigger: { window: [hm(14), hm(15, 30)], perDay: 0.2, maxPerDay: 1, maxPerGame: 3, requires: ['tableFree', 'canHire'] },
-    timeoutMinutes: 45,
+    timeoutMinutes: 20,
     tags: ['table'],
     onStart: { applicant: true, visitor: { look: 'applicant', spot: 'meetingSeat' } },
     steps: [
@@ -103,7 +103,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '{teacher}老師從暗門偷溜',
     trigger: { slots: [1, 2, 3], perDay: 0.3, maxPerDay: 1, requires: ['teacherUpstairs', 'teachersGrumpy'] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 10,
     tags: [],
     onStart: { sneakOut: true },
     drain: { allSeatedSatisfaction: -1 }, // 沒人顧，2F 的學生每 5 分鐘 −1%
@@ -151,7 +151,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '{teacher}老師不會用影印機',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.12, maxPerDay: 1, requires: ['copierIdle', 'teacherResting'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 10,
     tags: ['facility'],
     location: { kind: 'tile', target: 'copier' },
     text: '影印機瘋狂吐紙。{teacher}老師抱著一疊考卷站在旁邊：「我只是想印 20 張……它為什麼印了 200 張？還是雙面的？」',
@@ -168,7 +168,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '{teacher}老師想多排幾堂課',
     trigger: { window: [hm(14), hm(16, 10)], perDay: 0.07, maxPerDay: 1, maxPerGame: 2, minDay: 2, requires: ['teacherResting', 'teacherCanExtend'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 10,
     tags: [],
     location: { kind: 'npc' },
     text: '{teacher}老師搓著手走過來：「教室長，最近房租漲了……我可以每堂多帶一個學生嗎？五個我顧得來！」',
@@ -188,7 +188,7 @@ export const EVENTS = [
     category: 'teacher',
     title: '{teacher}老師感冒還來上課',
     trigger: { slots: [1, 2, 3], perDay: 0.12, maxPerDay: 1, requires: ['teacherUpstairs', 'seatedSpot'] },
-    timeoutMinutes: 25,
+    timeoutMinutes: 20,
     tags: [],
     onStart: { teacherHold: true }, // 老師站在那排座位旁邊上課
     drain: { areaSatisfaction: -1 }, // 附近座位（2 格內）的學生每 5 分鐘 −1%
@@ -226,7 +226,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}忘記帶課本',
     trigger: { slots: [1, 2, 3], perDay: 0.5, endBuffer: 40, maxPerDay: 2, requires: ['studentSeated'] },
-    timeoutMinutes: 45, // 座位 → 書櫃（2F）／影印機（1F，跨樓層）→ 座位
+    timeoutMinutes: 35, // 座位 → 書櫃（2F）／影印機（1F，跨樓層）→ 座位
     tags: [],
     steps: [
       {
@@ -276,7 +276,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}躲在{hide}玩手機',
     trigger: { slots: [1, 2, 3], perDay: 0.4, endBuffer: 25, maxPerDay: 1, requires: ['studentSeated'] },
-    timeoutMinutes: 25,
+    timeoutMinutes: 20,
     tags: [],
     onStart: { studentAway: 'toilet' },
     location: { kind: 'npc' },
@@ -297,7 +297,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}想多上一堂課',
     trigger: { slots: [1, 2, 3], perDay: 0.25, maxPerDay: 1, requires: ['studentSeated', 'canAddSession'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 15,
     tags: [],
     location: { kind: 'seat' },
     text: '{student}舉手：「教室長，我下禮拜段考，可以每週多上一堂嗎？」',
@@ -335,7 +335,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}和{other}聊天太吵',
     trigger: { slots: [1, 2, 3], perDay: 0.35, maxPerDay: 2, requires: ['studentSeated', 'seatedNeighbor'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 15,
     tags: [],
     drain: { nearbySatisfaction: -1 }, // 附近的同學被吵到
     location: { kind: 'seat' },
@@ -356,7 +356,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}在樓梯跌倒',
     trigger: { slots: [1, 2, 3], perDay: 0.12, endBuffer: 30, maxPerDay: 1, requires: ['studentSeated'] },
-    timeoutMinutes: 45, // 樓梯口（等他走下來）→ 電話
+    timeoutMinutes: 25, // 樓梯口（等他走下來）→ 電話
     tags: ['soothe'],
     onStart: { studentAway: 'stairs' }, // 下樓拿東西，在 1F 樓梯口跌倒
     steps: [
@@ -392,7 +392,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}肚子痛要早退',
     trigger: { slots: [1, 2, 3], perDay: 0.15, endBuffer: 30, maxPerDay: 1, requires: ['studentSeated'] }, // 下課前要打完電話（下課時還沒打 = 逾時）
-    timeoutMinutes: 45, // 座位 → 電話 → 門口（學生在座位那一步就開始慢慢走下樓）
+    timeoutMinutes: 35, // 座位 → 電話 → 門口（學生在座位那一步就開始慢慢走下樓）；要比 endBuffer 30 長，下課時 onClassEnd 才來得及圓滿結束
     tags: ['soothe'],
     steps: [
       {
@@ -436,7 +436,7 @@ export const EVENTS = [
     category: 'student',
     title: '{student}和{other}搶同一個座位',
     trigger: { slots: [1, 2, 3], perDay: 0.15, endBuffer: 40, maxPerDay: 1, requires: ['studentSeated', 'seatedNeighbor'] },
-    timeoutMinutes: 45, // 座位 → 1F 櫃台 → 座位
+    timeoutMinutes: 30, // 座位 → 1F 櫃台 → 座位
     tags: [],
     drain: { nearbySatisfaction: -1 }, // 吵架聲讓附近的同學沒辦法專心
     steps: [
@@ -492,7 +492,7 @@ export const EVENTS = [
     category: 'parent',
     title: '家長來電：{student}成績退步',
     trigger: { window: [hm(14), hm(21, 30)], perDay: 0.6, maxPerDay: 2, requires: ['anyEnrolled'] },
-    timeoutMinutes: 15, // 響太久沒接，結果更差
+    timeoutMinutes: 10, // 響太久沒接，結果更差
     tags: [],
     location: { kind: 'tile', target: 'phone' },
     text: '電話響了。「喂？我是{student}的媽媽。他這次數學只考 42 分，你們到底有沒有在教？」',
@@ -512,7 +512,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長沒預約直接上門',
     trigger: { window: [hm(14), hm(21)], perDay: 0.35, maxPerDay: 1, requires: ['anyEnrolled', 'tableFree'] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 20,
     tags: ['table'],
     onStart: { visitor: { look: 'parent', spot: 'door' } },
     steps: [
@@ -550,7 +550,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長要求換老師',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.12, maxPerDay: 1, minDay: 2, requires: ['anyEnrolled', 'tableFree'] },
-    timeoutMinutes: 40,
+    timeoutMinutes: 20,
     endsWithDay: true,
     tags: ['table'],
     steps: [
@@ -588,7 +588,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長接送遲到',
     trigger: { windows: SLOT_ENDS, perDay: 0.25, maxPerDay: 1, requires: ['studentLeaving'] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 20,
     tags: [],
     onStart: { pickupLate: true }, // 剛下課的學生不走，留在門口等
     location: { kind: 'npc' },
@@ -609,7 +609,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長說要轉去別家',
     trigger: { window: [hm(14), hm(20)], perDay: 0.08, maxPerDay: 1, minDay: 3, requires: ['lowSatEnrolled', 'tableFree'] },
-    timeoutMinutes: 40,
+    timeoutMinutes: 30,
     endsWithDay: true,
     tags: ['table'],
     onStart: { visitor: { look: 'mom', spot: 'meetingSeat' } },
@@ -639,7 +639,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長在門口聊不停',
     trigger: { window: [hm(14), hm(21)], perDay: 0.12, maxPerDay: 1, requires: ['anyEnrolled', 'notNearTrash'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 10,
     tags: [],
     special: 'parentChat', // 被抓住：原地 30 分鐘，家長聊完才走
     onStart: { visitor: { look: 'mom', spot: 'door' } },
@@ -660,7 +660,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的爸媽各打一通電話',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.15, maxPerDay: 1, requires: ['anyEnrolled'] },
-    timeoutMinutes: 25,
+    timeoutMinutes: 15,
     tags: [],
     steps: [
       {
@@ -689,7 +689,7 @@ export const EVENTS = [
     category: 'parent',
     title: '家長來電：「{student}今天有來嗎？」',
     trigger: { slots: [1, 2, 3], perDay: 0.2, endBuffer: 20, maxPerDay: 1, requires: ['studentSeated'] },
-    timeoutMinutes: 40, // 電話 → 2F 找人 →（回電）
+    timeoutMinutes: 25, // 電話 → 2F 找人 →（回電）
     tags: [],
     onStart: { studentAway: 'toilet' }, // 其實他在廁所（廁所壞了就躲在書櫃後面）
     steps: [
@@ -730,7 +730,7 @@ export const EVENTS = [
     category: 'parent',
     title: '{student}的家長送點心來',
     trigger: { window: [hm(14), hm(20)], perDay: 0.1, maxPerDay: 1, requires: ['anyEnrolled', 'teachersGrumpy'] },
-    timeoutMinutes: 30, // 門口 → 講師休息區
+    timeoutMinutes: 20, // 門口 → 講師休息區
     tags: [],
     onStart: { visitor: { look: 'snackParent', spot: 'door' } },
     steps: [
@@ -762,7 +762,7 @@ export const EVENTS = [
     category: 'parent',
     title: '下雨天{student}的家長沒帶傘',
     trigger: { window: [hm(17, 30), hm(21, 30)], perDay: 0.8, maxPerDay: 1, requires: ['rainyDay', 'anyEnrolled'] },
-    timeoutMinutes: 20,
+    timeoutMinutes: 10,
     tags: [],
     onStart: { visitor: { look: 'wetParent', spot: 'door' } },
     location: { kind: 'npc' },
@@ -784,7 +784,7 @@ export const EVENTS = [
     category: 'admin',
     title: '政府機構通知明天訪查',
     trigger: { window: [hm(14), hm(19, 30)], perDay: 0.12, maxPerDay: 1, maxPerGame: 2, minDay: 2, requires: ['notLastDay', 'noInspection'] },
-    timeoutMinutes: 15,
+    timeoutMinutes: 10,
     tags: [],
     location: { kind: 'tile', target: 'phone' },
     text: '「您好，這裡是市政府教育局。明天下午三點會到貴班做例行訪查，請準備一下喔。」',
@@ -801,7 +801,7 @@ export const EVENTS = [
     category: 'admin',
     title: '影印機卡紙',
     trigger: { window: [hm(14), hm(21)], perDay: 0.4, maxPerDay: 1, requires: [] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 10,
     tags: ['facility'],
     location: { kind: 'tile', target: 'copier' },
     text: '影印機發出「喀啦喀啦——嗶！」的慘叫，螢幕顯示：卡紙（B3 匣）。',
@@ -822,7 +822,7 @@ export const EVENTS = [
     category: 'admin',
     title: '廁所馬桶堵住了',
     trigger: { window: [hm(14), hm(21)], perDay: 0.1, maxPerDay: 1, requires: ['toiletOk'] },
-    timeoutMinutes: 35, // 廁所 → 倉庫 → 廁所
+    timeoutMinutes: 20, // 廁所 → 倉庫 → 廁所
     tags: ['facility'],
     steps: [
       {
@@ -876,7 +876,7 @@ export const EVENTS = [
     category: 'admin',
     title: '突然停電',
     trigger: { window: [hm(16), hm(21)], perDay: 0.05, maxPerDay: 1, maxPerGame: 2, requires: [] },
-    timeoutMinutes: 40,
+    timeoutMinutes: 25,
     tags: ['facility'],
     special: 'blackout', // 第一步（找手電筒）的時候畫面變暗
     drain: { allSeatedSatisfaction: -1 }, // 停電期間 2F 的學生每 5 分鐘 −1%
@@ -907,7 +907,7 @@ export const EVENTS = [
     category: 'admin',
     title: '颱風假通知',
     trigger: { window: [hm(15), hm(19)], perDay: 0.05, maxPerDay: 1, maxPerGame: 1, minDay: 3, requires: ['notLastDay', 'notClosedTomorrow'] },
-    timeoutMinutes: 15,
+    timeoutMinutes: 10,
     tags: [],
     special: 'typhoon', // 明天停課：通知家長的任務、經理順延、訪查順延、倒垃圾自動完成
     location: { kind: 'tile', target: 'phone' },
@@ -925,7 +925,7 @@ export const EVENTS = [
     category: 'admin',
     title: '二樓出現蟑螂',
     trigger: { slots: [1, 2, 3], perDay: 0.07, maxPerDay: 1, maxPerGame: 2, requires: ['anySeated'] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 15,
     tags: ['facility'],
     special: 'roaches', // 學生站上椅子，每分鐘扣滿意度，直到噴殺蟲劑
     drain: { special: 'drain' },
@@ -963,8 +963,8 @@ export const EVENTS = [
     id: 'G1',
     category: 'lucky',
     title: '路人在看海報',
-    trigger: { window: [hm(14), hm(20, 30)], perDay: 0.2, maxPerDay: 1, requires: ['canEnroll'] },
-    timeoutMinutes: 20,
+    trigger: { window: [hm(14), hm(20, 30)], perDay: 0.3, maxPerDay: 1, requires: ['canEnroll'] },
+    timeoutMinutes: 10,
     tags: [],
     onStart: { visitor: { look: 'passerby', spot: 'poster' } },
     location: { kind: 'npc' },
@@ -985,7 +985,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '{student}帶朋友來試聽',
     trigger: { windows: EARLY_CLASS, perDay: 0.1, maxPerDay: 1, requires: ['studentSeated', 'canEnroll'] },
-    timeoutMinutes: 50,
+    timeoutMinutes: 35,
     tags: [],
     steps: [
       {
@@ -1020,7 +1020,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '老家長介紹新生',
     trigger: { window: [hm(14), hm(21)], perDay: 0.1, maxPerDay: 1, requires: ['happyEnrolled', 'canEnroll'] },
-    timeoutMinutes: 15,
+    timeoutMinutes: 10,
     tags: [],
     location: { kind: 'tile', target: 'phone' },
     text: '「教室長嗎？我是{student}的媽媽！他最近超喜歡來補習，我同事的小孩也想來，可以介紹給你嗎？」',
@@ -1039,7 +1039,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '倉庫找到前任教室長的筆記',
     trigger: { window: [hm(14), hm(21)], perDay: 0.05, maxPerDay: 1, maxPerGame: 1, minDay: 2, requires: ['noNotesYet'] },
-    timeoutMinutes: 30,
+    timeoutMinutes: 15,
     tags: [],
     special: 'oldNotes', // 讀完：解鎖幾個事件的隱藏好選項
     location: { kind: 'tile', target: 'storage' },
@@ -1059,7 +1059,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '{student}考試進步了',
     trigger: { window: [hm(14), hm(21)], perDay: 0.15, maxPerDay: 1, requires: ['anyEnrolled'] },
-    timeoutMinutes: 15,
+    timeoutMinutes: 10,
     tags: [],
     location: { kind: 'tile', target: 'phone' },
     text: '電話那頭的聲音很激動：「教室長！{student}這次數學考 92 分！從來沒考過這麼高！」背景有人在放鞭炮（大概是電視）。',
@@ -1076,7 +1076,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '路人進來問路',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.1, maxPerDay: 1, requires: ['canEnroll'] },
-    timeoutMinutes: 25,
+    timeoutMinutes: 15,
     tags: [],
     onStart: { visitor: { look: 'passerby', spot: 'door' } },
     steps: [
@@ -1110,7 +1110,7 @@ export const EVENTS = [
     category: 'lucky',
     title: '區管打來稱讚',
     trigger: { window: [hm(14), hm(21)], perDay: 0.05, maxPerDay: 1, maxPerGame: 2, minDay: 2, requires: ['notLastWeek'] },
-    timeoutMinutes: 15,
+    timeoutMinutes: 10,
     tags: [],
     location: { kind: 'tile', target: 'phone' },
     text: '「我區管啦！總部說你們這邊家長的評價很好喔，下週目標我幫你放寬一點。繼續保持！」',

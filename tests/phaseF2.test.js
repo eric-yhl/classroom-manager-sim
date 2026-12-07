@@ -52,7 +52,7 @@ function soloTimes(def) {
 }
 
 for (const policy of ['first', 'ev']) {
-  test(`every event alone is finishable by an average player (1 s reaction, 2 s reading) – ${policy === 'first' ? 'the fullest handling' : 'sensible choices'}`, () => {
+  test(`every event alone is finishable by an average player (1 s reaction${CONFIG.dialogPausesClock ? ', reading is free: dialogs pause the clock' : ', 2 s reading'}) – ${policy === 'first' ? 'the fullest handling' : 'sensible choices'}`, () => {
     const fails = [];
     for (const def of EVENTS) {
       for (let seed = 1; seed <= 2; seed++) {
@@ -68,10 +68,15 @@ for (const policy of ['first', 'ev']) {
   });
 }
 
-test('multi-step timeouts follow "costs + ~8 min per leg + slack" (review F1 #1)', () => {
-  const t = id => DEFS.get(id).timeoutMinutes;
-  assert.ok(t('S7') >= 40 && t('P8') >= 35 && t('S8') >= 35 && t('S6') >= 35 && t('S4') >= 35 && t('P9') >= 30);
-  assert.ok(t('S3') >= 20 && t('P1') >= 15 && t('G8') >= 15);
+// 對話框暫停時鐘之後（2026-12-07 重調），期限只算走路：單步驟 ≥ 10 分、多步驟 ≥ 15 分；
+// 有 onClassEnd 的事件（S7）期限要比 endBuffer 長，最晚觸發時下課的圓滿結束才輪得到（不會先逾時）。
+test('timeouts: walking-sized floors, onClassEnd events outlast their endBuffer, gentler P1 penalty', () => {
+  for (const def of EVENTS) {
+    if (def.timeoutMinutes === 'dayEnd') continue;
+    const steps = def.steps?.length ?? 1;
+    assert.ok(def.timeoutMinutes >= (steps >= 2 ? 15 : 10), `${def.id}: ${def.timeoutMinutes} min for ${steps} step(s)`);
+    if (def.onClassEnd) assert.ok(def.timeoutMinutes > def.trigger.endBuffer, `${def.id}: timeout > endBuffer`);
+  }
   assert.equal(DEFS.get('P1').onTimeout.effects.targetSatisfaction, -7, 'gentler P1 penalty');
 });
 
@@ -121,6 +126,7 @@ test('P8: after finding the student you can have him call home (merged callback)
   const g2 = quiet(32);
   to(g2, hm(17, 30));
   p8 = spawnEvent(g2, 'P8');
+  p8.deadlineAbs += 30; // 這裡只測「回電那一步下課也繼續」，不測期限長短
   choose(g2, p8.id, idx(g2, p8, /上樓看一下/));
   free(g2);
   to(g2, hm(17, 52));
