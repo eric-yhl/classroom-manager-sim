@@ -239,7 +239,8 @@ export function playGame({ seed, managerId, profile = 'average', maxDays = T.tot
 // opts.only：只處理這個實例（solo）
 export function createAgent(g, prof, { stats = { handled: 0, booked: 0 }, book = true, policy = 'ev', only = null } = {}) {
   const REACT = prof.react / SEC_PER_MIN;
-  const READ = prof.read / SEC_PER_MIN;
+  // 對話框暫停時鐘時，閱讀不花遊戲時間（只剩反應時間）
+  const READ = CONFIG.dialogPausesClock ? 0 : prof.read / SEC_PER_MIN;
   const speed = CONFIG.walkTilesPerSecond * SEC_PER_MIN * (MANAGERS[g.managerId].traits.speedMult ?? 1);
   const legMinutes = REACT + READ + 22 / speed; // 一段路：反應＋閱讀＋平均 22 格
   let plan = null;

@@ -4,6 +4,8 @@ const hm = (h, m = 0) => h * 60 + m;
 export const CONFIG = {
   // 教室長走路速度（現實時間，每秒幾格）
   walkTilesPerSecond: 6,
+  // 事件對話框開著時遊戲時間暫停（讓玩家看完再選；使用者 2026-12-07 決定）
+  dialogPausesClock: true,
 
   time: {
     dayStart: hm(14),

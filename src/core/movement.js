@@ -1,4 +1,4 @@
-import { tileAt, tileInfo, ARRIVAL, seatAt, isDecorBlocked } from '../data/maps.js';
+import { tileAt, tileInfo, ARRIVAL, seatAt, isDecorBlocked, edgeBlocked } from '../data/maps.js';
 
 export const DIRS = {
   up: { dx: 0, dy: -1 },
@@ -21,7 +21,7 @@ export function tryMove(player, dir) {
   if (!d) return player;
   const nx = player.x + d.dx;
   const ny = player.y + d.dy;
-  if (!isWalkable(player.floor, nx, ny)) return { ...player, facing: dir };
+  if (!isWalkable(player.floor, nx, ny) || edgeBlocked(player.floor, player.x, player.y, nx, ny)) return { ...player, facing: dir };
   if (tileAt(player.floor, nx, ny) === 'U') {
     const other = player.floor === 1 ? 2 : 1;
     return { floor: other, x: ARRIVAL[other].x, y: ARRIVAL[other].y, facing: dir };
