@@ -16,6 +16,7 @@ import { MANAGERS } from '../../src/data/characters.js';
 import { weekdayIndexOf } from '../../src/core/clock.js';
 import { inClass, studentById } from '../../src/core/students.js';
 import { trashRecord, isTrashDay } from '../../src/core/goals.js';
+import { titleIndexFor, TITLES as CH_TITLES } from '../../src/core/challenge.js';
 
 export const PROFILES = {
   average: { react: 1.0, read: 2.0 },
@@ -119,6 +120,7 @@ function effectValue(g, inst, eff, soothe) {
       case 'dayFlag': v += n === 'toiletBroken' ? -10 : n === 'teachersHappy' ? 8 : 0; break;
       case 'missionDone': v += 20; break;
       case 'studentReturn': v += 2; break;
+      case 'talkScore': v += n * 15; break; // 區管約談：總分 ±1（Phase G）
       case 'special':
         if (n === 'chat') v -= trashSoon(g) ? 200 : 6;
         if (n === 'inspectEscort') v += 4;
@@ -206,9 +208,9 @@ export function pickChoice(g, inst, ctx) {
 
 // ───────── 一局 ─────────
 
-export function playGame({ seed, managerId, profile = 'average', maxDays = T.totalDays, onDay = null }) {
+export function playGame({ seed, managerId, profile = 'average', maxDays = T.totalDays, onDay = null, mode = 'normal' }) {
   const prof = typeof profile === 'string' ? PROFILES[profile] : profile;
-  const g = S.createGame({ managerId, seed });
+  const g = S.createGame({ managerId, seed, mode });
   const stats = { seed, managerId, days: 0, timeouts: 0, byDef: {}, spawned: {}, trashDays: 0, trashFailed: 0, handled: 0, booked: 0 };
   if (!prof) {
     while (!g.finished && stats.days < maxDays) {
@@ -313,9 +315,9 @@ export function firstChoice(g, inst) {
 }
 
 // 單獨一個事件（審查的 solo.mjs）：安靜的一局、第 day 天 minute 時產生，玩家從 start 出發。回傳 { ok, outcome, minutes, timeout }
-export function soloRun(defId, { seed = 1, managerId = 'female', profile = 'average', minute, start, policy = 'ev', day = 1, rainy = false } = {}) {
+export function soloRun(defId, { seed = 1, managerId = 'female', profile = 'average', minute, start, policy = 'ev', day = 1, rainy = false, mode = 'normal' } = {}) {
   const prof = typeof profile === 'string' ? PROFILES[profile] : profile;
-  const g = S.createGame({ managerId, seed });
+  const g = S.createGame({ managerId, seed, mode });
   g.events.noTriggers = true;
   while (g.clock.day < day) {
     S.advanceGame(g, T.dayEnd - T.dayStart + 1);
@@ -412,6 +414,11 @@ function collectDay(g, stats) {
     stats.byDef[t.defId] = (stats.byDef[t.defId] ?? 0) + 1;
   }
   for (const [id, n] of Object.entries(g.events.dayCounts[d] ?? {})) stats.spawned[id] = (stats.spawned[id] ?? 0) + n;
+  for (const w of g.today?.stats?.withdrawals ?? []) {
+    stats.withdrawals = (stats.withdrawals ?? 0) + 1;
+    if (w.reason === 'churn') stats.churn = (stats.churn ?? 0) + 1;
+    if (w.reason === 'sibling') stats.sibling = (stats.sibling ?? 0) + 1;
+  }
   const rec = trashRecord(g, d);
   if (rec && rec.status !== 'auto') {
     stats.trashDays++;
@@ -430,5 +437,11 @@ function finishStats(g, stats) {
     endDay: e.day,
     enrolled: e.enrolled,
     weeks: (g.goalHistory ?? []).map(h => h.count),
+    // Phase G
+    strikes: g.strikes?.total ?? 0,
+    talks: g.strikes?.talks?.length ?? 0,
+    stars: (g.goalHistory ?? []).map(h => h.stars ?? 0),
+    title: CH_TITLES[titleIndexFor((g.goalHistory ?? []).reduce((a, h) => a + (h.stars ?? 0), 0))].name,
+    badges: (g.badges ?? []).map(b => b.id),
   };
 }

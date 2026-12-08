@@ -13,8 +13,12 @@ import { startWeekGoals, evaluateWeek, finishGame, gameOverReason, avgSatisfacti
 import { createMissionState, issueMission, missionsTick } from './missions.js';
 import { planManagerVisit, startManagerDay, managerTick } from './managerVisit.js';
 import { missionById } from '../data/missions.js';
+import {
+  planCompetitor, assignSiblings, competitorDay, resetWeekStrikes, strikeState, nightly, updateFarewells, rateWeek,
+} from './challenge.js';
+import { evaluateBadges } from './achievements.js';
 
-export const SAVE_VERSION = 7; // 7：Phase F2（closedSessions、任務 cancelled／replaces、T2 bind.slot、S5／P8 bind.hide）
+export const SAVE_VERSION = 8; // 8：Phase G（mode、strikes、competitor、followUps、farewells、withdrawLog、badges、兄弟姊妹）
 // 一次最多推進幾個遊戲分鐘；大的 dt（高倍速）會切成好幾個小步，結果跟小步慢慢走一樣
 export const MAX_SUBSTEP_MINUTES = 5;
 
@@ -26,7 +30,8 @@ function emptyStats() {
 // - plan：排課、班表、每天的到班時間、（之後的）事件。每天開始時用 deriveSeed(seed, 'day', 第幾天) 重設，
 //   所以某一天的計畫只看種子和天數，跟畫面更新頻率、之前用了多少亂數都無關。
 // - ambient：只影響外觀的東西（老師站哪、走去哪、停多久）。會因畫面更新頻率而不同，沒關係。
-export function createGame({ managerId, seed = 1 }) {
+// mode：'normal'（普通）| 'hard'（困難），CONFIG.modes
+export function createGame({ managerId, seed = 1, mode = 'normal' }) {
   const setup = createRng(deriveSeed(seed, 'setup'));
   const students = createStudents(setup);
   const teachers = createTeachers();
@@ -37,6 +42,7 @@ export function createGame({ managerId, seed = 1 }) {
     version: SAVE_VERSION,
     managerId,
     seed,
+    mode: CONFIG.modes[mode] ? mode : 'normal',
     rng,
     clock: createClock(),
     player: { ...START, facing: 'down' },
@@ -60,17 +66,26 @@ export function createGame({ managerId, seed = 1 }) {
     inbox: [], // 區管的訊息（§9.1）
     inboxRead: 0, // 訊息匣已讀到第幾則
     bins: { trashWC: null, trash1F: null }, // 兩個垃圾桶最後清空的絕對分鐘（A1 訪查的垃圾旗標）
-    bonus: { missions: 0, comment: 0 }, // 加分任務（最多 +10）、經理評語（−3..+3）
+    bonus: { missions: 0, comment: 0, talks: 0 }, // 加分任務（最多 +10）、經理評語（−3..+3）、區管約談（≤ 0，Phase G）
     missions: createMissionState(), // 區管加分任務（§9.1）：抽過的、紀錄
     manager: planManagerVisit(seed), // 經理查店（§9.2）
     tally: {}, // 逾時、安撫、面談、入會、倒垃圾的紀錄（core/tally.js）
     pendingGameOver: null, // 週五結算時決定：按繼續後提早結束
     ending: null, // 結局 { kind, reason, grade, score, ... }
     interviewsTotal: 0,
+    // ── Phase G ──
+    strikes: null, // 區管記點 { week, points, earned, total, talks: [{ day, week, penalty }], talkPending, pendingTalks }（core/challenge.js）
+    competitor: planCompetitor(seed), // 對面新開補習班 { day, until, status }
+    followUps: [], // 客訴的追擊電話 { day, minute, studentId, from }
+    farewells: [], // 剛休會、還沒在地圖上「收書包」走出去的學生 id
+    withdrawLog: [], // 休會紀錄 { studentId, name, day, reason }
+    badges: [], // 這一局達成的成就 { id, day }
     npcs: [],
     today: null,
     finished: false,
   };
+  strikeState(state);
+  assignSiblings(state);
   startDay(state);
   return state;
 }
@@ -89,7 +104,10 @@ export function startDay(state) {
     state.roster = buildRoster(createRng(deriveSeed(state.seed, 'roster', weekOf(day))), state.teachers);
     rebalanceSchedule(state); // 新班表的容量可能變小
   }
-  if (weekdayIndexOf(day) === 0) startWeekGoals(state); // 週一 14:00 區管的週目標（§8）
+  if (weekdayIndexOf(day) === 0) {
+    startWeekGoals(state); // 週一 14:00 區管的週目標（§8）
+    resetWeekStrikes(state); // 區管記點每週歸零（Phase G）
+  }
   // 颱風停課日（A7）：沒有學生、沒有老師、不算回數；倒垃圾日直接算完成（§7.2）。之後由 advanceDay 快轉到 22:00。
   const closed = (state.closedDays ?? []).includes(day);
   const sessions = planDay(state);
@@ -104,9 +122,17 @@ export function startDay(state) {
   state.player = newPlayer();
   state.timers = [];
   if (closed) autoCompleteTrash(state, day);
-  // 訊息匣的順序：週目標 → 加分任務 → 經理查店（M11）
+  // 訊息匣的順序：週目標 → 加分任務 → 經理查店（M11）→ 對面補習班
   beginMission(state);
   startManagerDay(state);
+  competitorDay(state);
+  // 區管約談（Phase G）：記滿點數之後的第一個上班日 14:00，區管到面談桌
+  const strikes = strikeState(state);
+  if (strikes.talkPending && !closed) {
+    strikes.talkPending = false;
+    strikes.pendingTalks = 0;
+    createInstance(state, 'districtTalk', {}, { rng: createRng(deriveSeed(state.seed, 'talk', day)) });
+  }
 }
 
 // 發一個加分任務（單數天 14:00；forcedId：測試／除錯直接指定），有動作的任務建立實例
@@ -166,6 +192,7 @@ function subStep(state, minutes, events, checkpoint) {
   events.push(...updateStudents(state, state.clock.minute));
   updateTeachers(state, state.clock.minute, dm);
   updateVisitors(state);
+  events.push(...updateFarewells(state)); // 休會的學生收書包走出去（Phase G）
   if (checkpoint !== null) events.push(...tickEvents(state, checkpoint));
   if (state.clock.ended) {
     endDayEvents(state);
@@ -180,13 +207,20 @@ function subStep(state, minutes, events, checkpoint) {
   }
   // 週五 22:00：先評價這一週（就算同時提早結束，最後一週也算進統計）
   if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {
-    events.push({ type: 'weekEvaluated', record: evaluateWeek(state) });
+    events.push({ type: 'weekEvaluated', record: rateWeek(state, evaluateWeek(state)) });
   }
+  // 夜裡（Phase G）：對面補習班的額外下滑、低滿意度學生不續報。在經理、加分任務、週五評價「之後」：
+  // 21:59 看到達成的目標，不會被半夜的流失改成失敗（週五晚上走的人算進下一週的起點）。最後一天不跑（nightly 自己擋）
+  if (state.clock.ended) events.push(...nightly(state));
   // 在籍低於 10 人：隨時檢查，立刻提早結束（§9）
   const reason = gameOverReason(state);
   if (reason) {
     finishGame(state, 'gameover', reason);
     events.push({ type: 'gameOver', reason });
+  }
+  // 成就（Phase G）：檢查點、一天結束、遊戲結束時
+  if (checkpoint !== null || state.clock.ended || state.finished) {
+    for (const id of evaluateBadges(state)) events.push({ type: 'badge', id });
   }
 }
 
@@ -202,10 +236,12 @@ export function advanceDay(state) {
   if (!state.clock.ended || state.finished) return state;
   if (state.pendingGameOver) {
     finishGame(state, 'gameover', state.pendingGameOver.reason);
+    evaluateBadges(state);
     return state;
   }
   if (isLastDay(state.clock)) {
     finishGame(state, 'graded');
+    evaluateBadges(state); // 通關才拿得到的成就（main.js 從 state.badges 同步到 localStorage）
     return state;
   }
   nextDay(state.clock);

@@ -68,6 +68,7 @@ export const EVENTS = [
     title: '新老師面試＋試教',
     trigger: { window: [hm(14), hm(15, 30)], perDay: 0.2, maxPerDay: 1, maxPerGame: 3, requires: ['tableFree', 'canHire'] },
     timeoutMinutes: 20,
+    hardTimeoutMinutes: 20, // Phase G：困難也不縮短（從最近的出發點走完也要 20 分左右）
     tags: ['table'],
     onStart: { applicant: true, visitor: { look: 'applicant', spot: 'meetingSeat' } },
     steps: [
@@ -189,6 +190,7 @@ export const EVENTS = [
     title: '{teacher}老師感冒還來上課',
     trigger: { slots: [1, 2, 3], perDay: 0.12, maxPerDay: 1, requires: ['teacherUpstairs', 'seatedSpot'] },
     timeoutMinutes: 20,
+    hardTimeoutMinutes: 20, // Phase G：困難也不縮短（從最近的出發點走完也要 20 分左右）
     tags: [],
     onStart: { teacherHold: true }, // 老師站在那排座位旁邊上課
     drain: { areaSatisfaction: -1 }, // 附近座位（2 格內）的學生每 5 分鐘 −1%
@@ -277,6 +279,7 @@ export const EVENTS = [
     title: '{student}躲在{hide}玩手機',
     trigger: { slots: [1, 2, 3], perDay: 0.4, endBuffer: 25, maxPerDay: 1, requires: ['studentSeated'] },
     timeoutMinutes: 20,
+    hardTimeoutMinutes: 20, // Phase G：困難也不縮短（從最近的出發點走完也要 20 分左右）
     tags: [],
     onStart: { studentAway: 'toilet' },
     location: { kind: 'npc' },
@@ -357,6 +360,7 @@ export const EVENTS = [
     title: '{student}在樓梯跌倒',
     trigger: { slots: [1, 2, 3], perDay: 0.12, endBuffer: 30, maxPerDay: 1, requires: ['studentSeated'] },
     timeoutMinutes: 25, // 樓梯口（等他走下來）→ 電話
+    hardTimeoutMinutes: 25, // Phase G：困難也不縮短（從最近的出發點走完也要 25 分左右）
     tags: ['soothe'],
     onStart: { studentAway: 'stairs' }, // 下樓拿東西，在 1F 樓梯口跌倒
     steps: [
@@ -490,6 +494,7 @@ export const EVENTS = [
   {
     id: 'P1',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '家長來電：{student}成績退步',
     trigger: { window: [hm(14), hm(21, 30)], perDay: 0.6, maxPerDay: 2, requires: ['anyEnrolled'] },
     timeoutMinutes: 10, // 響太久沒接，結果更差
@@ -510,6 +515,7 @@ export const EVENTS = [
   {
     id: 'P2',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '{student}的家長沒預約直接上門',
     trigger: { window: [hm(14), hm(21)], perDay: 0.35, maxPerDay: 1, requires: ['anyEnrolled', 'tableFree'] },
     timeoutMinutes: 20,
@@ -548,6 +554,7 @@ export const EVENTS = [
   {
     id: 'P3',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '{student}的家長要求換老師',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.12, maxPerDay: 1, minDay: 2, requires: ['anyEnrolled', 'tableFree'] },
     timeoutMinutes: 20,
@@ -586,9 +593,11 @@ export const EVENTS = [
   {
     id: 'P4',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '{student}的家長接送遲到',
     trigger: { windows: SLOT_ENDS, perDay: 0.25, maxPerDay: 1, requires: ['studentLeaving'] },
     timeoutMinutes: 20,
+    hardTimeoutMinutes: 20, // Phase G：困難也不縮短（從最近的出發點走完也要 20 分左右）
     tags: [],
     onStart: { pickupLate: true }, // 剛下課的學生不走，留在門口等
     location: { kind: 'npc' },
@@ -607,8 +616,9 @@ export const EVENTS = [
   {
     id: 'P5',
     category: 'parent',
+    strike: true, // Phase G：逾時／處理失敗 → 家長告到區管那裡（記點）
     title: '{student}的家長說要轉去別家',
-    trigger: { window: [hm(14), hm(20)], perDay: 0.08, maxPerDay: 1, minDay: 3, requires: ['lowSatEnrolled', 'tableFree'] },
+    trigger: { window: [hm(14), hm(20)], perDay: 0.08, maxPerDay: 1, minDay: 3, competitorMult: 3, requires: ['lowSatEnrolled', 'tableFree'] },
     timeoutMinutes: 30,
     endsWithDay: true,
     tags: ['table'],
@@ -637,6 +647,7 @@ export const EVENTS = [
   {
     id: 'P6',
     category: 'parent',
+    strike: true, // Phase G：逾時／處理失敗 → 家長告到區管那裡（記點）
     title: '{student}的家長在門口聊不停',
     trigger: { window: [hm(14), hm(21)], perDay: 0.12, maxPerDay: 1, requires: ['anyEnrolled', 'notNearTrash'] },
     timeoutMinutes: 10,
@@ -658,6 +669,7 @@ export const EVENTS = [
   {
     id: 'P7',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '{student}的爸媽各打一通電話',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.15, maxPerDay: 1, requires: ['anyEnrolled'] },
     timeoutMinutes: 15,
@@ -687,9 +699,11 @@ export const EVENTS = [
   {
     id: 'P8',
     category: 'parent',
+    complaint: true, // Phase G：處理失敗／逾時 → 記點、口耳相傳、隔天再打來
     title: '家長來電：「{student}今天有來嗎？」',
     trigger: { slots: [1, 2, 3], perDay: 0.2, endBuffer: 20, maxPerDay: 1, requires: ['studentSeated'] },
     timeoutMinutes: 25, // 電話 → 2F 找人 →（回電）
+    hardTimeoutMinutes: 25, // Phase G：困難也不縮短（從最近的出發點走完也要 25 分左右）
     tags: [],
     onStart: { studentAway: 'toilet' }, // 其實他在廁所（廁所壞了就躲在書櫃後面）
     steps: [
@@ -760,6 +774,7 @@ export const EVENTS = [
   {
     id: 'P10',
     category: 'parent',
+    strike: true, // Phase G：逾時／處理失敗 → 家長告到區管那裡（記點）
     title: '下雨天{student}的家長沒帶傘',
     trigger: { window: [hm(17, 30), hm(21, 30)], perDay: 0.8, maxPerDay: 1, requires: ['rainyDay', 'anyEnrolled'] },
     timeoutMinutes: 10,
@@ -970,7 +985,7 @@ export const EVENTS = [
     location: { kind: 'npc' },
     text: '一位路人停在海報前看了好久：「你們這邊……有教國中數學嗎？我女兒升國二了。」',
     choices: [
-      { text: '熱情介紹課程，帶他參觀', costMinutes: 15, roll: { base: 0.25 },
+      { text: '熱情介紹課程，帶他參觀', costMinutes: 15, roll: { base: 0.35 }, // Phase G：招生是流失的解藥（0.25 → 0.35）
         onSuccess: { effects: { enroll: 1 }, text: '「好，我女兒就交給你們了！」當場填了報名表。' },
         onFail: { text: '「我回去跟女兒討論看看。」收下了傳單。' } },
       { text: '遞一張傳單', costMinutes: 2, roll: { base: 0.2 },
@@ -1077,6 +1092,7 @@ export const EVENTS = [
     title: '路人進來問路',
     trigger: { window: [hm(14), hm(20, 30)], perDay: 0.1, maxPerDay: 1, requires: ['canEnroll'] },
     timeoutMinutes: 15,
+    hardTimeoutMinutes: 15, // Phase G：困難也不縮短（從最近的出發點走完也要 15 分左右）
     tags: [],
     onStart: { visitor: { look: 'passerby', spot: 'door' } },
     steps: [

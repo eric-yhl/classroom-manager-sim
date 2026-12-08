@@ -1,5 +1,8 @@
 // 學生、老師的繪製：走路的人物參與 y 排序；坐著的學生畫在座位上，頭上有 5 顆愛心。
-import { studentArt, teacherArt, visitorArt, scaredArt, CHAIR, CHAIR_PALETTE, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt } from '../data/npcArt.js';
+import {
+  studentArt, teacherArt, visitorArt, scaredArt, CHAIR, CHAIR_PALETTE, HEARTS, HEART_PALETTE, HEART_STEP, heartStateAt,
+  BAG_BUBBLE, BAG_BUBBLE_PALETTE, ANGRY_BUBBLE, ANGRY_BUBBLE_PALETTE,
+} from '../data/npcArt.js';
 import { roachesActive, nowAbs } from '../core/eventEngine.js';
 import { projectedSatisfaction } from '../core/students.js';
 import { MAP_W } from '../data/maps.js';
@@ -80,7 +83,13 @@ function chatBubble(g, px, top, now) {
   for (let i = 0; i <= k; i++) g.fillRect(x + 2 + i * 3, y + 3, 1, 1);
 }
 
-function walkingEntity(npc, art, now, chatting = false) {
+// Phase G：頭上的像素泡泡（休會的學生「收書包」、生氣的家長「！！」左右抖）
+function headBubble(g, rows, palette, px, top, shake = 0) {
+  const img = rowsCanvas(rows, palette);
+  g.drawImage(img, px + 8 - Math.floor(img.width / 2) + shake, top - img.height + 1);
+}
+
+function walkingEntity(npc, art, now, { chatting = false, angry = false } = {}) {
   const p = npcDrawPos(npc);
   const img = rowsCanvas(npc.facing === 'up' ? art.back : art.front, art.palette);
   const moving = isMoving(npc);
@@ -92,6 +101,8 @@ function walkingEntity(npc, art, now, chatting = false) {
     draw: g => {
       g.drawImage(img, px, feet - img.height - bob);
       if (chatting) chatBubble(g, px, feet - img.height - bob, now);
+      if (npc.farewell) headBubble(g, BAG_BUBBLE, BAG_BUBBLE_PALETTE, px, feet - img.height - bob - 1);
+      else if (angry) headBubble(g, ANGRY_BUBBLE, ANGRY_BUBBLE_PALETTE, px, feet - img.height - 1, [0, 1, 0, -1][Math.floor(now / 70) % 4]);
     },
   };
 }
@@ -108,7 +119,10 @@ export function npcEntities(state, floor, now, out = [], seated = []) {
       out.push(e);
       seated.push({ npc, headTop: e.headTop });
     } else {
-      out.push(walkingEntity(npc, art, now, npc.chatUntil != null && abs < npc.chatUntil && !npc.leaving));
+      out.push(walkingEntity(npc, art, now, {
+        chatting: npc.chatUntil != null && abs < npc.chatUntil && !npc.leaving,
+        angry: npc.angryUntil != null && abs < npc.angryUntil,
+      }));
     }
   }
   return out;

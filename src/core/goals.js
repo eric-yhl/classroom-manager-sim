@@ -149,7 +149,10 @@ export function computeScore(state) {
   const satisfaction = Math.min(30, Math.round(avg * S.satisfactionWeight));
   const missions = Math.max(0, Math.min(S.missionsMax, state.bonus?.missions ?? 0));
   const comment = commentScore(state);
-  return { weekly, enrol, newStudents, avg: Math.round(avg), satisfaction, missions, comment, total: weekly + enrol + satisfaction + missions + comment };
+  // 區管約談（Phase G）：每次 −modes.talkPenalty，最多扣到 −talkPenaltyMax
+  const tm = (CONFIG.modes[state.mode] ?? CONFIG.modes.normal).talkPenaltyMax ?? Infinity;
+  const talks = Math.max(-tm, Math.min(0, state.bonus?.talks ?? 0));
+  return { weekly, enrol, newStudents, avg: Math.round(avg), satisfaction, missions, comment, talks, total: Math.max(0, weekly + enrol + satisfaction + missions + comment + talks) };
 }
 
 // 經理評語：經理查完店離開（status 'left'）才算；沒來、還沒來、來到一半遊戲就結束 → 0
@@ -187,6 +190,7 @@ export function finishGame(state, kind, reason = null) {
     week: weekOf(state.clock.day),
     enrolled: enrolledCount(state),
     interviewsTotal: state.interviewsTotal ?? 0,
+    mode: state.mode ?? 'normal',
   };
   state.pendingGameOver = null;
   state.finished = true;

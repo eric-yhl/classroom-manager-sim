@@ -4,9 +4,9 @@ export const MANAGERS = {
     id: 'female',
     name: '女教室長',
     type: '溫柔型',
-    perks: ['安撫學生 愛心回復 +15%', '家長面談 成功率 +5%'],
+    perks: ['安撫學生 愛心回復 +15%', '家長面談 成功率 +10%'],
     flaw: '設備／行政事件 處理時間 +20%',
-    traits: { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.05, facilityTimeMult: 1.2 }, // Phase F2 平衡（原本 1.2／0.15）
+    traits: { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.1, facilityTimeMult: 1.2 }, // Phase F2 平衡（原本 1.2／0.15）；Phase G：面談 +5% → +10%（記點、客訴處理失敗會扣分之後，女教室長落後）
     sprite: [
       '......oo........',
       '.....ohho.......',

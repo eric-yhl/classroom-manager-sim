@@ -28,6 +28,9 @@ import { completeMissionByInst, cancelImpossibleMissions } from './missions.js';
 import { missionById } from '../data/missions.js';
 import { postponeForClosure, resolveInspectionClash } from './managerVisit.js'; // 循環 import：只在執行時呼叫
 import { tally } from './tally.js';
+import {
+  modeOf, eventTimeout, competitorActive, addStrike, wordOfMouth, scheduleFollowUp, dueFollowUps, adjustTalkScore, withdrawStudent,
+} from './challenge.js';
 
 const E = CONFIG.events;
 const M = CONFIG.meetings;
@@ -512,8 +515,9 @@ export function rollChance(state, roll, inst = null) {
 // ───────── 效果 ─────────
 
 // 事件讓學生滿意度上升的幅度統一乘上 E.positiveScale（平衡用；扣分不變）
-function satFeedback(state, studentId, delta, out) {
-  const r = addSatisfaction(state, studentId, delta > 0 ? delta * (E.positiveScale ?? 1) : delta);
+// 扣分 × negScale（Phase G：事件的選項、逾時 × 難度的 negativeScale；其他來源傳 1）
+function satFeedback(state, studentId, delta, out, negScale = 1) {
+  const r = addSatisfaction(state, studentId, delta > 0 ? delta * (E.positiveScale ?? 1) : delta * negScale);
   if (!r.delta) return;
   // 跳字畫在學生身上：上課中的，或下課後還在店裡的（P4 在門口等）
   const s = activeSession(state, studentId) ?? state.today?.sessions.find(x => x.studentId === studentId && x.status === 'waiting');
@@ -538,19 +542,19 @@ function rngFor(ctx) {
 // 一個實例的效果。ctx：{ state, inst, soothe, rng, out }
 export const EFFECTS = {
   targetSatisfaction(ctx, n) {
-    if (ctx.inst.bind.studentId != null) satFeedback(ctx.state, ctx.inst.bind.studentId, scaled(ctx, n), ctx.out);
+    if (ctx.inst.bind.studentId != null) satFeedback(ctx.state, ctx.inst.bind.studentId, scaled(ctx, n), ctx.out, ctx.negScale);
   },
   nearbySatisfaction(ctx, n) {
     const near = nearSeats(ctx.inst.bind.seat, E.nearbyRadius);
     for (const s of seatedSessions(ctx.state)) {
-      if (near.has(s.seat) && s.studentId !== ctx.inst.bind.studentId) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out);
+      if (near.has(s.seat) && s.studentId !== ctx.inst.bind.studentId) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out, ctx.negScale);
     }
   },
   allSeatedSatisfaction(ctx, n) {
-    for (const s of seatedSessions(ctx.state)) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out);
+    for (const s of seatedSessions(ctx.state)) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out, ctx.negScale);
   },
   allEnrolledSatisfaction(ctx, n) {
-    for (const st of ctx.state.students.filter(s => s.status === 'enrolled')) satFeedback(ctx.state, st.id, scaled(ctx, n), ctx.out);
+    for (const st of ctx.state.students.filter(s => s.status === 'enrolled')) satFeedback(ctx.state, st.id, scaled(ctx, n), ctx.out, ctx.negScale);
   },
   enroll(ctx, n) {
     for (let i = 0; i < n; i++) {
@@ -561,8 +565,7 @@ export const EFFECTS = {
   withdraw(ctx) {
     const st = studentById(ctx.state, ctx.inst.bind.studentId);
     if (st?.status === 'enrolled') {
-      withdraw(ctx.state, st);
-      ctx.out.push({ type: 'withdrawn', name: st.name });
+      for (const w of withdrawStudent(ctx.state, st, 'transfer')) ctx.out.push({ type: 'withdrawn', name: w.name, reason: w.reason });
     }
   },
   weeklySessions(ctx, n) {
@@ -580,6 +583,8 @@ export const EFFECTS = {
   meetingResolved(ctx) {
     const st = studentById(ctx.state, ctx.inst.bind.studentId);
     if (!st) return;
+    // 原本需要面談（低於 60%）的學生談開了：畫面上慶祝一下
+    if (st.meetingPending && st.status === 'enrolled') ctx.out.push({ type: 'rescued', studentId: st.id, name: st.name });
     st.meetingPending = false;
     for (const t of ctx.state.tasks) {
       if (t.studentId === st.id && t.type === 'parentMeeting' && (t.status === 'pending' || t.status === 'booked')) t.status = 'done';
@@ -677,7 +682,7 @@ export const EFFECTS = {
   trashFailed(ctx) {
     const { state, inst } = ctx;
     setTrashStatus(state, inst.bind.day ?? state.clock.day, 'failed');
-    EFFECTS.allSeatedSatisfaction(ctx, CONFIG.goals.trashFailPenalty);
+    EFFECTS.allSeatedSatisfaction({ ...ctx, negScale: 1 }, CONFIG.goals.trashFailPenalty);
   },
   // ── 加分任務（§9.1）──
   missionDone(ctx) { completeMissionByInst(ctx.state, ctx.inst.id, doneAt(ctx.state), ctx.out); },
@@ -728,7 +733,7 @@ export const EFFECTS = {
   // ───────── Phase F1 ─────────
   // 第二位學生（S3、S8 的 otherId）
   otherSatisfaction(ctx, n) {
-    if (ctx.inst.bind.otherId != null) satFeedback(ctx.state, ctx.inst.bind.otherId, scaled(ctx, n), ctx.out);
+    if (ctx.inst.bind.otherId != null) satFeedback(ctx.state, ctx.inst.bind.otherId, scaled(ctx, n), ctx.out, ctx.negScale);
   },
   // 座位本身＋2 格內坐著的學生（T9 感冒的老師站在那附近）
   areaSatisfaction(ctx, n) {
@@ -736,7 +741,7 @@ export const EFFECTS = {
     if (seat == null) return;
     const near = nearSeats(seat, E.nearbyRadius);
     near.add(seat);
-    for (const s of seatedSessions(ctx.state)) if (near.has(s.seat)) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out);
+    for (const s of seatedSessions(ctx.state)) if (near.has(s.seat)) satFeedback(ctx.state, s.studentId, scaled(ctx, n), ctx.out, ctx.negScale);
   },
   // T8：這位老師每時段可以帶 n 位（永久）
   teacherCapacity(ctx, n) {
@@ -778,6 +783,8 @@ export const EFFECTS = {
     else if (level === 'easy' && s.nextWeekDifficulty !== 'hard') s.nextWeekDifficulty = 'easy';
   },
   globalFlag(ctx, name) { (ctx.state.flags ??= {})[name] = true; },
+  // Phase G：區管約談的結果（退回一點或多扣一點總分）
+  talkScore(ctx, n) { adjustTalkScore(ctx.state, n); },
   // P10：借了傘，家長換成撐傘的樣子
   visitorLook(ctx, look) {
     const npc = npcById(ctx.state, ctx.inst.bind.npcId);
@@ -798,7 +805,7 @@ export const EFFECT_KEYS = new Set(Object.keys(EFFECTS));
 export function applyEffects(state, inst, effects, opts = {}) {
   const out = opts.out ?? [];
   if (!effects) return out;
-  const ctx = { state, inst, soothe: !!opts.soothe, rng: opts.rng, out };
+  const ctx = { state, inst, soothe: !!opts.soothe, rng: opts.rng, out, negScale: opts.negScale ?? 1 };
   for (const [k, v] of Object.entries(effects)) {
     const fn = EFFECTS[k];
     if (!fn) throw new Error(`unknown effect ${k}`);
@@ -902,9 +909,13 @@ function refreshCallees(state, out) {
   }
 }
 
-function markCalled(inst, ids) {
+function markCalled(inst, ids, state = null) {
   inst.bind.called = [...new Set([...(inst.bind.called ?? []), ...ids])];
-  if (!callsLeft(inst).length) inst.flags.end = true; // 全部通知到了：任務結束
+  if (!callsLeft(inst).length) {
+    inst.flags.end = true; // 全部通知到了：任務結束
+    // 成就「颱風日全員通知」：每一位都確實通知到（LINE 沒人看的那次不算）
+    if (state && !inst.flags.lineFailed) (state.flags ??= {}).typhoonAllCalled = true;
+  }
 }
 
 export const SPECIALS = {
@@ -947,14 +958,15 @@ export const SPECIALS = {
       announce(ctx) { closeTomorrow(ctx.state, ctx.out); },
       callOne(ctx) {
         const id = callsLeft(ctx.inst)[0];
-        if (id != null) markCalled(ctx.inst, [id]);
+        if (id != null) markCalled(ctx.inst, [id], ctx.state);
       },
-      callAll(ctx) { markCalled(ctx.inst, callsLeft(ctx.inst)); },
+      callAll(ctx) { markCalled(ctx.inst, callsLeft(ctx.inst), ctx.state); },
       // LINE 群組公告：大約一半的家長沒看到（之後抱怨）
       lineFail(ctx) {
         const rng = rngFor(ctx);
         const left = callsLeft(ctx.inst);
         const missed = left.filter(() => chance(rng, 0.5));
+        if (missed.length) ctx.inst.flags.lineFailed = true;
         for (const id of missed) satFeedback(ctx.state, id, SP.typhoonMissPenalty, ctx.out);
         markCalled(ctx.inst, left);
         if (missed.length) ctx.out.push({ type: 'notice', text: `有 ${missed.length} 位家長沒看到公告，${tomorrowWord(ctx.state)}一早打來抱怨……` });
@@ -1088,7 +1100,7 @@ export function createInstance(state, defId, bind = {}, opts = {}) {
   if (deadline == null) {
     deadline = def.timeoutMinutes === 'dayEnd'
       ? absMinute(state.clock.day, T.dayEnd)
-      : ceilTo(now + def.timeoutMinutes, E.checkEveryMinutes);
+      : ceilTo(now + eventTimeout(def, state), E.checkEveryMinutes); // 困難：事件的期限比較短（Phase G）
     // 事件（不是系統任務）一定在當天結束：就算很晚才產生（除錯、強制產生），也不會帶著停電、蟑螂過夜
     if (def.endsWithDay || def.kind === 'event') deadline = Math.min(deadline, absMinute(state.clock.day, T.dayEnd));
   }
@@ -1126,14 +1138,38 @@ function cleanup(state, inst) {
   }
 }
 
+// 會被家長告到區管那裡的事：客訴事件（complaint）逾時、處理失敗都記點；標了 strike 的事件／任務只有逾時記點
+const strikeWorthy = def => !!(def.complaint || def.strike);
+
+// Phase G：處理失敗／逾時的後果。家長（訪客）氣沖沖地走（畫面上的「！！」）；記點；
+// 客訴事件（complaint）：同時段的學生聽說了（口耳相傳）、隔天可能再打來。
+function failureFallout(state, inst, def, outcome, out) {
+  const npc = inst.bind.npcId ? npcById(state, inst.bind.npcId) : null;
+  if (npc?.kind === 'visitor' && def.category === 'parent') npc.angryUntil = nowAbs(state) + 15;
+  if (outcome === 'fail' && def.complaint) addStrike(state, `沒處理好：${titleOf(state, inst)}`, out, CONFIG.challenge.strikeFail);
+  if (!def.complaint) return;
+  const sid = inst.bind.studentId;
+  if (sid == null || studentById(state, sid)?.status !== 'enrolled') return;
+  const wom = wordOfMouth(state, sid);
+  for (const w of wom) satFeedback(state, w.studentId, w.delta, out);
+  if (wom.length) out.push({ type: 'wordOfMouth', count: wom.length, title: titleOf(state, inst) });
+  const f = scheduleFollowUp(state, sid, inst.defId);
+  if (f) out.push({ type: 'followUpScheduled', studentId: sid });
+  return wom.length > 0;
+}
+
 function finish(state, inst, outcome, text, out) {
   const i = state.events.active.indexOf(inst);
   if (i < 0) return;
   state.events.active.splice(i, 1);
-  cleanup(state, inst);
   const def = defOf(inst);
+  if (outcome === 'fail' && !inst.ephemeral) tally(state, 'fails', { defId: inst.defId, id: inst.id });
+  const heard = (outcome === 'fail' || outcome === 'timeout') && failureFallout(state, inst, def, outcome, out ?? []);
+  cleanup(state, inst);
   if (!inst.ephemeral) pushHistory(state, { title: titleOf(state, inst), text: text ?? '', outcome, kind: def.kind });
   out?.push({ type: outcome === 'timeout' ? 'eventTimeout' : 'eventResolved', id: inst.id, kind: def.kind, title: titleOf(state, inst), text: text ?? '', at: nowAbs(state) });
+  // 口耳相傳讓同學休會了 → 跟他有關的事件、預約馬上收掉（不用等下一個檢查點）
+  if (heard) purgeWithdrawn(state, out ?? []);
 }
 
 function timeout(state, inst, out) {
@@ -1142,10 +1178,21 @@ function timeout(state, inst, out) {
   const text = fmt(state, inst, ot.text ?? '時間到了，事情不了了之。');
   // 加分任務 M2、M11 與經理查店看的「逾時」：事件與系統任務（玩家自己開的預約、加分任務本身不算）
   // resolveOnTimeout（A5）：時間到就是事情本身發生了（區管到了），不算逾時
-  if (!inst.ephemeral && def.kind !== 'mission' && !def.resolveOnTimeout) tally(state, 'timeouts', { defId: inst.defId, id: inst.id });
-  applyEffects(state, inst, ot.effects, { out });
+  const counted = !inst.ephemeral && def.kind !== 'mission' && !def.resolveOnTimeout;
+  if (counted) tally(state, 'timeouts', { defId: inst.defId, id: inst.id });
+  applyEffects(state, inst, ot.effects, { out, negScale: negScaleFor(state, def, true) });
+  // 區管記點（Phase G）：家長會去告狀的事（complaint／strike）逾時 +1
+  if (counted && strikeWorthy(def)) addStrike(state, `逾時：${titleOf(state, inst)}`, out, CONFIG.challenge.strikeTimeout);
   finish(state, inst, def.resolveOnTimeout ? 'done' : 'timeout', text, out);
 }
+
+// 事件（與標了 scaleNegatives 的系統任務）讓滿意度下降的倍數：難度的 negativeScale
+// 逾時（沒處理）用 timeoutNegScale：逾時的效果本來就是最差的結果，倍數小一點（不然完全不玩的人幾天就倒了）
+const negScaleFor = (state, def, timedOut = false) => {
+  if (def.kind !== 'event' && !def.scaleNegatives) return 1;
+  const m = modeOf(state);
+  return timedOut ? m.timeoutNegScale ?? m.negativeScale : m.negativeScale;
+};
 
 export const isBusy = state => state.player.busyUntil != null && state.clock.minute < state.player.busyUntil;
 
@@ -1186,8 +1233,9 @@ export function choose(state, instId, index, opts = {}) {
     state.player.busyUntil = state.clock.minute + cost;
     state.player.busyLabel = fmt(state, inst, c.busyText ?? def.title);
   }
-  applyEffects(state, inst, c.effects, { soothe, rng, out });
-  applyEffects(state, inst, branch?.effects, { soothe, rng, out });
+  const negScale = negScaleFor(state, def);
+  applyEffects(state, inst, c.effects, { soothe, rng, out, negScale });
+  applyEffects(state, inst, branch?.effects, { soothe, rng, out, negScale });
   // M8：成功安撫一位學生（soothe 的選項、擲骰沒失敗、對學生的滿意度效果是正的）
   const satGain = (c.effects?.targetSatisfaction ?? 0) + (branch?.effects?.targetSatisfaction ?? 0);
   if (soothe && inst.bind.studentId != null && success !== false && satGain > 0) tally(state, 'soothes', { studentId: inst.bind.studentId }, doneAt(state));
@@ -1205,7 +1253,10 @@ export function choose(state, instId, index, opts = {}) {
     if (ws) inst.flags.readyAt = nowAbs(state) + ws;
     out.push({ type: 'eventStep', id: inst.id, text });
   } else {
-    finish(state, inst, success === false ? 'fail' : 'done', text, out);
+    // 客訴事件（complaint）最後的結果讓學生滿意度淨下降（沒擲骰的爛回答，例如 P1「送分題」）也算處理失敗：
+    // 記點、口耳相傳、隔天再打來，跟誠實嘗試但擲骰失敗一樣（亂回答不會比認真處理還划算）
+    const failed = success === false || (def.complaint && satGain < 0);
+    finish(state, inst, failed ? 'fail' : 'done', text, out);
   }
   return { ok: true, text, success, next, out };
 }
@@ -1234,7 +1285,9 @@ function windowOf(def) {
 export function chancePerCheck(def, state = null) {
   const checks = windowOf(def).reduce((a, [s, e]) => a + (e - s) / E.checkEveryMinutes, 0);
   if (!checks) return 0;
-  let perDay = def.trigger.perDay * (E.perDayScale ?? 1); // 全體事件頻率（平衡用）
+  // 全體事件頻率（平衡用）；困難：麻煩事 × perDayMult（幸運事件 G* 不會變多）
+  let perDay = def.trigger.perDay * (E.perDayScale ?? 1) * (state && def.category !== 'lucky' ? modeOf(state).perDayMult : 1);
+  if (def.trigger.competitorMult && state && competitorActive(state)) perDay *= def.trigger.competitorMult; // 對面開幕的那一週（P5）
   if (def.trigger.bonus === 'teacherLeave' && state) {
     perDay += presentTeachers(state).reduce((a, id) => a + (teacherById(state, id)?.leaveBonus ?? 0), 0);
   }
@@ -1566,6 +1619,12 @@ export function tickEvents(state, minute) {
   arriveAppointments(state, minute, out);
   trashTick(state, minute, out);
   inspectionTick(state, minute, out);
+  // Phase G：昨天的客訴沒處理好 → 家長再打來
+  for (const f of dueFollowUps(state, minute)) {
+    if (!state.events.active.some(i => i.defId === 'followUpCall' && i.bind.studentId === f.studentId)) {
+      createInstance(state, 'followUpCall', { studentId: f.studentId }, { out });
+    }
+  }
   if (!closed) checkTriggers(state, minute, out);
   purgeWithdrawn(state, out);
   return out;

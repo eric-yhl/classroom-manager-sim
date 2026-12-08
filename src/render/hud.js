@@ -13,6 +13,10 @@ import { missionStatus, nextMissionDay } from '../core/missions.js';
 import { managerTomorrow, managerPresent } from '../core/managerVisit.js';
 import { deadlineLabel } from '../core/missions.js';
 import { nextDayWord } from '../core/clock.js';
+import { modeOf, modeLabel, strikeState, titleIndexFor, totalStars, competitorActive, gameStats, TITLES } from '../core/challenge.js';
+import { BADGES } from '../data/achievements.js';
+import { badgesOfDay } from '../core/achievements.js';
+import { badgeIcon, starIcon, titleIcon } from './icons.js';
 
 // 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
 export function commentRowText(state) {
@@ -44,6 +48,42 @@ function missionHistoryList(state) {
 const SLOTS = CONFIG.time.slots;
 const G = CONFIG.goals;
 
+// Phase G：休會的原因（結算、提示）
+export const WITHDRAW_REASONS = {
+  low: '滿意度太低', churn: '家長決定不續報', competitor: '被對面的補習班挖走', transfer: '轉去別家', sibling: '跟著兄弟姊妹一起走',
+};
+
+// 成就的格子。unlocked：{ [id]: { date, mode } }；fresh：這一局剛拿到的（加框）；only：只列這些
+export function badgeGrid(unlocked, { fresh = [], only = null, scale = 2 } = {}) {
+  const ul = el('ul', 'badge-grid');
+  for (const b of BADGES) {
+    if (only && !only.includes(b.id)) continue;
+    const got = unlocked?.[b.id];
+    const li = el('li', `badge${got ? ' got' : ' locked'}${fresh.includes(b.id) ? ' fresh' : ''}`);
+    li.append(badgeIcon(b, { locked: !got, scale }));
+    const t = el('div', 'badge-text');
+    t.append(el('strong', null, b.name), el('span', null, b.desc));
+    if (got && (got.mode === 'hard' || got.date)) t.append(el('small', null, `${got.mode === 'hard' ? '困難模式' : '普通模式'}${got.date ? `・${got.date}` : ''}`));
+    li.append(t);
+    ul.append(li);
+  }
+  return ul;
+}
+
+const starsText = n => { const k = Math.max(0, Math.min(3, n | 0)); return '★'.repeat(k) + '☆'.repeat(3 - k); };
+
+// 週評價的星星（結算畫面、結局）
+function starRow(n, scale = 3) {
+  const row = el('span', 'star-row');
+  row.setAttribute('aria-label', `${n} 顆星`);
+  for (let i = 0; i < 3; i++) {
+    const s = starIcon(i < n, scale);
+    s.style.animationDelay = `${0.15 + i * 0.22}s`;
+    row.append(s);
+  }
+  return row;
+}
+
 function slotText(minute) {
   const s = SLOTS.find(x => minute >= x.start && minute < x.end);
   if (s) return { text: `第${s.id}堂 ${formatTime(s.start)}–${formatTime(s.end)}`, live: true };
@@ -62,7 +102,7 @@ function el(tag, cls, text) {
 
 const signed = n => (n > 0 ? `+${n}` : `${n}`);
 export function goalValueText(p) {
-  if (p.signed) return `${signed(p.value)}／+${p.target}`;
+  if (p.signed) return `${signed(p.value)}／${signed(p.target)}`;
   return p.closed ? `${p.value}／${p.target}（停課 −${p.closed}）` : `${p.value}／${p.target}`;
 }
 
@@ -89,6 +129,7 @@ export function createHud(doc = document) {
   const fields = {
     floor: $('floor-label'), day: $('hud-day'), clock: $('hud-clock'), slot: $('hud-slot'),
     enrolled: $('hud-enrolled'), weekly: $('hud-weekly'), interviews: $('hud-interviews'), offfloor: $('offfloor'),
+    title: $('hud-title'),
   };
   let last = {};
   const set = (k, v) => {
@@ -119,7 +160,10 @@ export function createHud(doc = document) {
     const present = managerPresent(state);
     const mood = present ? state.manager.mood : null;
     const msig = missions.map(m => `${m.id}${m.progress}${m.deadline}`).join(',');
-    const sig = `${title}|${prog.map(p => `${p.id}${p.value}${p.target}`).join(',')}|${note}|${msig}|${state.bonus.missions}|${present}${mood}`;
+    const strikes = strikeState(state);
+    const talkAt = modeOf(state).talkAt;
+    const comp = competitorActive(state);
+    const sig = `${title}|${prog.map(p => `${p.id}${p.value}${p.target}`).join(',')}|${note}|${msig}|${state.bonus.missions}|${present}${mood}|${strikes.points}${strikes.talkPending}|${comp}`;
     if (last.goals !== sig) {
       last.goals = sig;
       goalsTitle.textContent = title;
@@ -130,6 +174,19 @@ export function createHud(doc = document) {
         li.append(el('span', 'g-val', goalValueText(p)));
         return li;
       });
+      // Phase G：區管記點（記滿 talkAt 點 → 約談）
+      const sk = el('li', `strikes${strikes.points ? ' has' : ''}${strikes.points >= talkAt - 1 ? ' danger' : ''}`);
+      sk.title = `家長告到區管那裡的事（客訴沒處理好、讓家長等不到人）會記點；一週記滿 ${talkAt} 點要被約談（扣總分）。每週一歸零。`;
+      const dots = el('span', 's-dots');
+      for (let i = 0; i < talkAt; i++) dots.append(el('span', i < strikes.points ? 'dot on' : 'dot', i < strikes.points ? '●' : '○'));
+      sk.append(el('span', 's-label', '區管記點'), dots, el('span', 's-chip', `記點 ${strikes.points}/${talkAt}`));
+      if (strikes.talkPending) sk.append(el('span', 's-note', '約談待辦'));
+      rows.push(sk);
+      if (comp) {
+        const li = el('li', 'competitor');
+        li.append(el('span', 'm-head', `⚠ 對面補習班開幕中（到第${state.competitor.until}天）`), el('span', 'm-sub', '滿意度 70% 以下的學生可能被挖走'));
+        rows.push(li);
+      }
       // 加分任務（§9.1）：目前的任務、進度、期限；沒有任務時顯示累計
       for (const m of missions) {
         const li = el('li', `mission${m.id === 'M11' ? ' m11' : ''}`);
@@ -182,6 +239,23 @@ export function createHud(doc = document) {
       set('enrolled', `在籍 ${enrolledCount(state)} 人`);
       set('weekly', `本週回數 ${state.week.sessionsAttended}`);
       set('interviews', `面談 ${state.week.interviewsDone}`);
+      // Phase G：頭銜（每週星星累積）＋困難模式的標記
+      const stars = totalStars(state);
+      const ti = titleIndexFor(stars);
+      const tsig = `${ti}|${stars}|${state.mode}`;
+      if (last.title !== tsig) {
+        const promoted = last.title != null && Number(last.title.split('|')[0]) < ti;
+        last.title = tsig;
+        const next = TITLES[ti + 1];
+        fields.title.replaceChildren(titleIcon(ti, 1), el('span', 't-name', TITLES[ti].name), el('span', 't-stars', `★${stars}`));
+        if (state.mode === 'hard') fields.title.append(el('span', 't-mode', modeLabel('hard')));
+        fields.title.title = next ? `頭銜：${TITLES[ti].name}（累積 ${stars} 顆星；${next.stars} 顆升「${next.name}」）` : `頭銜：${TITLES[ti].name}（最高）`;
+        if (promoted) {
+          fields.title.classList.remove('promo');
+          void fields.title.offsetWidth; // 重新播放動畫
+          fields.title.classList.add('promo');
+        }
+      }
       // 另一層樓的事件（§10）
       // 全館事件（A5 區管巡店）：地圖上沒有地點，在這裡顯示「！」，走到哪裡按互動鍵都可以處理
       let other = 0;
@@ -296,7 +370,18 @@ export function createHud(doc = document) {
 
       summaryBody.append(el('h3', null, '休會'));
       summaryBody.append(el('p', st.withdrawals.length ? 'bad' : 'muted',
-        st.withdrawals.length ? st.withdrawals.map(w => w.name).join('、') : '沒有學生休會。'));
+        st.withdrawals.length ? st.withdrawals.map(w => (w.reason ? `${w.name}（${WITHDRAW_REASONS[w.reason] ?? w.reason}）` : w.name)).join('、') : '沒有學生休會。'));
+      if (st.competitorDrift) summaryBody.append(el('p', 'warn', `對面補習班開幕中：學生的新鮮感掉得比較快（再 ${signed(st.competitorDrift)}%），70% 以下的學生可能被挖走。`));
+      // 區管記點
+      const sks = strikeState(state);
+      const talkAt = modeOf(state).talkAt;
+      if (sks.talkPending) {
+        // 約談前又記滿：還是一場約談，每次記滿都扣分
+        const n = Math.max(1, sks.pendingTalks ?? 1);
+        const why = n > 1 ? `記滿 ${talkAt} 點 ${n} 次，記點罰分 ${n} 次` : `記滿 ${talkAt} 點`;
+        summaryBody.append(el('p', 'bad', `📋 區管約談：${nextDayWord(i.day)} 14:00 到 1F 面談桌（${why}，總分已扣 ${n * modeOf(state).talkPenalty} 分）。`));
+      }
+      else if (sks.points) summaryBody.append(el('p', 'warn', `📋 本週區管記點 ${sks.points}／${talkAt}。`));
       const todays = state.events.history.filter(h => h.day === i.day && h.text);
       if (todays.length) {
         summaryBody.append(el('h3', null, '今天處理的事'));
@@ -349,6 +434,20 @@ export function createHud(doc = document) {
         const box = el('div', 'week-eval');
         box.append(el('h3', null, `第${rec.week}週評價`));
         box.append(el('p', 'pts', `達成 ${rec.count}／3 項 → +${rec.points} 分`));
+        if (rec.stars != null) {
+          const card = el('div', `star-card stars-${rec.stars}`);
+          card.append(starRow(rec.stars, 4));
+          const why = el('div', 'star-why');
+          why.append(el('strong', null, `區管：「${rec.comment ?? ''}」`),
+            el('span', null, `目標 ${rec.count}／3${rec.clean ? '・這週很乾淨（記點少、沒被約談）+1 ★' : `・本週記點 ${rec.strikes ?? 0}${rec.talks ? `、記點罰分 ${rec.talks} 次` : ''}（乾淨的一週多 1 顆星）`}`));
+          card.append(why);
+          box.append(card);
+          if (rec.promoted) {
+            const promo = el('div', 'promo-banner');
+            promo.append(titleIcon(titleIndexFor(totalStars(state)), 3), el('span', null, `升官了！你現在是「${rec.promoted}」`));
+            box.append(promo);
+          }
+        }
         if (rec.gameOver) {
           box.append(el('p', 'bad', `連續 ${rec.streak} 週沒有達標……按繼續後，遊戲會提早結束。`));
         } else if (rec.warning) {
@@ -358,6 +457,15 @@ export function createHud(doc = document) {
         } else if (rec.failed) {
           box.append(el('p', 'warn', '這週目標失敗了。'));
         }
+        summaryBody.append(box);
+      }
+      // Phase G：今天解鎖的成就（22:00 才解鎖的，結算開著時沒有提示，在這裡看得到）
+      const newBadges = badgesOfDay(state, i.day);
+      if (newBadges.length) {
+        const box = el('div', 'new-badges');
+        box.append(el('h3', null, `🏅 新成就（${newBadges.length}）`));
+        const unlocked = Object.fromEntries(newBadges.map(id => [id, { date: '', mode: state.mode }]));
+        box.append(badgeGrid(unlocked, { only: newBadges, fresh: newBadges }));
         summaryBody.append(box);
       }
 
@@ -397,7 +505,7 @@ export function createHud(doc = document) {
       badge.style.background = GRADE_COLORS[e.grade];
       const ht = el('div');
       ht.append(el('div', 'ending-title', end.title),
-        el('div', 'ending-sub', `${MANAGERS[state.managerId]?.name ?? ''}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
+        el('div', 'ending-sub', `${MANAGERS[state.managerId]?.name ?? ''}・${modeLabel(state.mode)}模式・${TITLES[titleIndexFor(totalStars(state))].name}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
       head.append(badge, ht);
       finalBody.append(head);
       finalBody.append(el('p', 'ending-text', over ? `${GAME_OVER_ENDINGS[e.reason] ?? ''}\n\n${end.text}` : end.text));
@@ -417,15 +525,43 @@ export function createHud(doc = document) {
       const doneN = mh.filter(h => h.status === 'done').length;
       row('區管加分任務', `完成 ${doneN}／${mh.length} 項（最多 +${MISSION_MAX}）`, `+${s.missions}`, 'bonus-row');
       row('經理評語', commentRowText(state), signed(s.comment), 'bonus-row');
+      const talks = strikeState(state).talks.length;
+      row('區管約談', talks ? `記點罰分 ${talks} 次（每次 −${modeOf(state).talkPenalty}，最多扣 ${modeOf(state).talkPenaltyMax}）` : '一次都沒被約談', signed(s.talks ?? 0), 'bonus-row');
       row('總分', '', String(s.total), 'total');
       finalBody.append(el('h3', null, over ? '目前的統計' : '分數明細'), table);
       if (mh.length) finalBody.append(el('h3', null, '加分任務'), missionHistoryList(state));
       if (weeks.length) {
         const w = el('div', 'weeks');
-        for (const h of weeks) w.append(el('span', null, `第${h.week}週 ${h.count}/3 → +${h.points}`));
+        for (const h of weeks) {
+          const span = el('span', null, `第${h.week}週 ${h.count}/3 → +${h.points}`);
+          if (h.stars != null) span.append(starRow(h.stars, 1));
+          w.append(span);
+        }
         finalBody.append(w);
       }
-      finalBody.append(el('p', 'muted', `面談家長共 ${e.interviewsTotal} 次。`));
+      // Phase G：這一局的紀錄
+      const gs = gameStats(state);
+      finalBody.append(el('h3', null, '這一局的紀錄'));
+      const ul = el('ul', 'final-stats');
+      const stat = (label, value, cls) => {
+        const li = el('li', cls);
+        li.append(el('span', null, label), el('strong', null, value));
+        ul.append(li);
+      };
+      stat('逾時', `${gs.timeouts} 次`);
+      stat('休會', `${gs.withdrawals} 人`, gs.withdrawals ? 'bad-stat' : null);
+      stat('招生', `${gs.enrollments} 人`);
+      stat('面談家長', `${e.interviewsTotal} 次`);
+      stat('區管記點／罰分', `${gs.strikes} 點／${gs.talks} 次`);
+      stat('每週星星', gs.stars.length ? gs.stars.map(starsText).join('　') : '—');
+      stat('最常出包', gs.mostFailed ? `${gs.mostFailed.title}（${gs.mostFailed.count} 次）` : '沒有');
+      finalBody.append(ul);
+      const got = (state.badges ?? []).map(b => b.id);
+      finalBody.append(el('h3', null, `這一局解鎖的成就（${got.length}）`));
+      if (got.length) {
+        const unlocked = Object.fromEntries(got.map(id => [id, { date: '', mode: state.mode }]));
+        finalBody.append(badgeGrid(unlocked, { only: got, fresh: got }));
+      } else finalBody.append(el('p', 'muted', '這一局沒有解鎖新的成就。標題畫面可以看全部的成就。'));
       final.hidden = false;
       $('btn-again').focus({ preventScroll: true });
     },

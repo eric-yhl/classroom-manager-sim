@@ -359,3 +359,45 @@ export function visitorArt(look, variant = 0) {
   visitorCache.set(key, art);
   return art;
 }
+
+// ───────── Phase G：頭上的泡泡（13×13）───────────
+// 休會的學生「收書包」：白色對話泡泡裡一個紅色書包
+export const BAG_BUBBLE = [
+  '.ooooooooooo.',
+  'oWWWWWWWWWWWo',
+  'oWWWWkkkWWWWo',
+  'oWWWkWWWkWWWo',
+  'oWWBBBBBBBWWo',
+  'oWWBHBBBBBWWo',
+  'oWWBBpppBBWWo',
+  'oWWBBpypBBWWo',
+  'oWWBBBBBBBWWo',
+  'oWWWWWWWWWWWo',
+  '.ooooWWWoooo.',
+  '.....oWo.....',
+  '......o......',
+];
+export const BAG_BUBBLE_PALETTE = { o: '#4a3428', W: '#fff8ec', k: '#5a3a26', B: '#d6334f', H: '#ff8a9a', p: '#a8243a', y: '#ffe066' };
+
+// 生氣的家長：紅色的「！！」泡泡（畫的時候左右抖）
+export const ANGRY_BUBBLE = [
+  '.ooooooooooo.',
+  'oRRRRRRRRRRRo',
+  'oRRwwRRRwwRRo',
+  'oRRwwRRRwwRRo',
+  'oRRwwRRRwwRRo',
+  'oRRwwRRRwwRRo',
+  'oRRwwRRRwwRRo',
+  'oRRRRRRRRRRRo',
+  'oRRwwRRRwwRRo',
+  'oRRRRRRRRRRRo',
+  '.ooooRRRoooo.',
+  '.....oRo.....',
+  '......o......',
+];
+export const ANGRY_BUBBLE_PALETTE = { o: '#4a1a1a', R: '#e0473f', w: '#fff8ec' };
+
+// 慶祝的閃光（5×5、3×3 兩種大小輪流）
+export const SPARKLE_BIG = ['..w..', '..y..', 'wyWyw', '..y..', '..w..'];
+export const SPARKLE_SMALL = ['.y.', 'yWy', '.y.'];
+export const SPARKLE_PALETTE = { w: '#fff8ec', y: '#ffd54a', W: '#ffffff' };

@@ -199,5 +199,78 @@ export const CONFIG = {
     minEnrolled: 10, // 在籍低於 10 人 → 提早結束
     failStreak: 2, // 連續 2 週目標失敗（第 1 週不算）
   },
+
+  // ───────── Phase G：難度（標題畫面選，存在 state.mode）─────────
+  // 只放「兩個難度不一樣」的數字；共用的機制數值在下面的 challenge。
+  modes: {
+    normal: {
+      label: '普通',
+      timeoutScale: 1, // 事件期限 × 這個倍數（四捨五入到 5 分鐘，見 core/challenge.js eventTimeout）
+      perDayMult: 1, // 事件頻率（再乘上 events.perDayScale）
+      negativeScale: 1.6, // 事件的選項讓滿意度下降的幅度 × 這個倍數；「選錯」比以前痛
+      timeoutNegScale: 1.1, // 事件逾時（沒處理）的扣分倍數（逾時本來就是最差的結果）
+      churnMult: 1, // 每晚休會機率的倍數
+      wordOfMouth: [2, 3], // 客訴：同一個時段的其他學生 −2～−3%
+      followUpChance: 0.5, // 客訴沒處理好：隔天家長再打來的機率
+      siblingPairs: 2, // 開局有幾對兄弟姊妹（一起休會）
+      talkAt: 3, // 一週記滿幾點 → 區管約談
+      talkPenalty: 2, // 每次約談扣總分
+      talkPenaltyMax: 10, // 約談扣分的上限
+      cleanStrikes: 2, // 一週記點 ≤ 這個數字（而且沒被約談）才算「乾淨」（星星 +1）
+      fuzzyOdds: false, // 選項顯示確切的成功率
+      tutorial: true, // 第一天的教學提示
+    },
+    hard: {
+      label: '困難',
+      timeoutScale: 0.8,
+      perDayMult: 1.25, // 只有麻煩事變多（幸運事件不變）
+      negativeScale: 2.4,
+      timeoutNegScale: 1.1,
+      churnMult: 1.3,
+      wordOfMouth: [3, 4],
+      followUpChance: 0.75,
+      siblingPairs: 3,
+      talkAt: 3,
+      talkPenalty: 4,
+      talkPenaltyMax: 20,
+      cleanStrikes: 1,
+      fuzzyOdds: true, // 成功率只顯示「很有把握／應該可以／有點冒險／賭一把」
+      tutorial: false,
+    },
+  },
+
+  // ───────── Phase G：壓力與流失、成就感（core/challenge.js）─────────
+  challenge: {
+    // 區管記點：逾時（幸運事件 G* 除外）、客訴事件處理失敗各 +1；一週記滿 modes.talkAt → 下一個上班日 14:00 約談
+    strikeTimeout: 1,
+    strikeFail: 1,
+    talkMinute: hm(14),
+    // 客訴事件（events.js 的 complaint: true）逾時或失敗：口耳相傳＋隔天的追擊電話
+    followUpFrom: hm(14), // 隔天 14:00–16:00 的某個檢查點
+    followUpTo: hm(16),
+    // 每晚休會：滿意度低於 students.meetingBelow（60%）的學生，每低 1% 機率 + perPoint
+    churn: {
+      perPoint: 0.003,
+      bookedMult: 0.5, // 已經約好面談（家長願意再談）→ 機率減半
+    },
+    // 對面新開補習班：整局一次，第 2–3 週的某一天開幕，持續 days 個上班日
+    competitor: {
+      dayMin: 7,
+      dayMax: 13,
+      days: 5,
+      extraDrift: -1, // 每晚自然下滑多 −1%
+      churnMult: 2, // 休會機率 × 2
+      below: 70, // 這一週滿意度低於 70% 的學生就可能被挖走（平常是 60%）
+    },
+    // 每週星星（0–3）：達成的目標數 − 1，「乾淨」的一週 +1
+    titles: [
+      { stars: 0, name: '見習教室長' },
+      { stars: 4, name: '正式教室長' },
+      { stars: 7, name: '資深教室長' },
+      { stars: 10, name: '金牌教室長' },
+    ],
+    rescueFrom: 50, // 成就「救回休會邊緣的學生」：曾經低於 50%，之後回到 ≥ 70%
+    rescueTo: 70,
+  },
 };
 export { hm };

@@ -13,7 +13,7 @@ function playDay(g, frameMs, speed) {
     staff: JSON.stringify(g.today.staff),
   };
   let guard = 0;
-  while (!g.clock.ended) {
+  while (!g.clock.ended && !g.finished) {
     stepGame(g, frameMs, { speed });
     if (++guard > 1e6) throw new Error('stuck');
   }
@@ -34,6 +34,8 @@ test('same seed at 60 fps and 30 fps: identical plans and results for 10 days', 
     const ra = playDay(a, 1000 / 60, 20);
     const rb = playDay(b, 1000 / 30, 20);
     assert.deepEqual(rb, ra, `day ${d}`);
+    assert.equal(a.finished, b.finished);
+    if (a.finished) break; // Phase G：沒人玩的店流失得快，可能不到第 10 天就提早結束
     advanceDay(a);
     advanceDay(b);
   }
