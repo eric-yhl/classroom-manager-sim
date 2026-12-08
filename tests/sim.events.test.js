@@ -172,7 +172,7 @@ test('bot run: 4 weekly evaluations, a graded ending with a consistent score, id
   const s = computeScore(g);
   assert.deepEqual(g.ending.score, s);
   assert.equal(s.weekly, g.goalHistory.reduce((x, h) => x + h.points, 0));
-  assert.equal(s.total, s.weekly + s.enrol + s.satisfaction + s.missions + s.comment);
+  assert.equal(s.total, Math.max(0, s.weekly + s.enrol + s.satisfaction + s.missions + s.comment + s.talks)); // Phase G：區管約談
   assert.equal(g.ending.grade, gradeOf(s.total));
   t.diagnostic(`seed 7 bot: ${JSON.stringify(s)} grade ${g.ending.grade}, weeks ${g.goalHistory.map(h => h.count).join('/')}`);
   const b = play(1000 / 30, { seed: 7 });

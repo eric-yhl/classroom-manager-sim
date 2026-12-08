@@ -41,7 +41,7 @@ function trace(seed, frameMs, speed, days, manager = 'female') {
   const brng = createRng(deriveSeed(seed, 'bot'));
   const out = [];
   for (let d = 0; d < days; d++) {
-    while (!g.clock.ended) {
+    while (!g.clock.ended && !g.finished) { // Phase G：流失變多，隨機機器人可能提早 Game Over
       stepGame(g, frameMs, {
         speed,
         onCheckpoint: s => {
@@ -50,6 +50,7 @@ function trace(seed, frameMs, speed, days, manager = 'female') {
         },
       });
     }
+    if (g.finished) break;
     advanceDay(g);
   }
   return out;

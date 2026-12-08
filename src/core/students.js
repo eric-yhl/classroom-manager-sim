@@ -182,8 +182,9 @@ export function applySessionResult(state, session) {
 
 export function checkThresholds(state, st) {
   if (st.status !== 'enrolled') return;
+  st.lowest = Math.min(st.lowest ?? st.satisfaction, st.satisfaction); // 成就「救回休會邊緣的學生」
   if (st.satisfaction < C.withdrawBelow) {
-    withdraw(state, st);
+    withdraw(state, st, 'low');
   } else if (st.satisfaction < C.meetingBelow && !st.meetingPending) {
     st.meetingPending = true;
     state.tasks.push({
@@ -194,8 +195,11 @@ export function checkThresholds(state, st) {
   }
 }
 
-// 休會：在籍 −1，空出排課（座位、時段）
-export function withdraw(state, st) {
+// 休會：在籍 −1，空出排課（座位、時段）。回傳這次休會的人（含一起走的兄弟姊妹）。
+// reason：遊戲裡的原因（'low' 滿意度太低、'churn' 不續報、'competitor' 被對面挖走、'transfer' 家長說要轉走、'sibling'）——
+// 有原因才會帶走兄弟姊妹、記進 withdrawLog、在地圖上「收書包」走出去；沒有原因 = 除錯／測試直接移除。
+export function withdraw(state, st, reason = null) {
+  if (st.status !== 'enrolled') return [];
   st.status = 'withdrawn';
   state.schedule = state.schedule.filter(e => e.studentId !== st.id);
   for (const s of state.today.sessions) {
@@ -207,7 +211,14 @@ export function withdraw(state, st) {
   if (state.week.extra) state.week.extra = state.week.extra.filter(e => e.studentId !== st.id);
   // 還沒來的家長面談也取消（已經到面談桌的，由事件引擎收掉）
   if (state.appointments) state.appointments = state.appointments.filter(a => a.studentId !== st.id || a.status !== 'booked');
-  state.today.stats.withdrawals.push({ studentId: st.id, name: st.name });
+  state.today.stats.withdrawals.push({ studentId: st.id, name: st.name, reason });
+  if (!reason) return [st];
+  (state.withdrawLog ??= []).push({ studentId: st.id, name: st.name, day: state.clock.day, reason });
+  (state.farewells ??= []).push(st.id);
+  const out = [st];
+  const sib = st.siblingId != null ? studentById(state, st.siblingId) : null;
+  if (sib?.status === 'enrolled') out.push(...withdraw(state, sib, 'sibling'));
+  return out;
 }
 
 function leave(state, s, npc, events) {

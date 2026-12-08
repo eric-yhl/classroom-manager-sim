@@ -37,6 +37,7 @@ export const TASKS = [
     id: 'meetingInterview',
     category: 'task',
     title: '和{student}的家長面談',
+    strike: true, // Phase G：約好了卻讓家長等不到人 → 記點
     timeoutMinutes: 40, // 家長出發後 40 分鐘內要到面談桌（走進來大約 10 分鐘）
     endsWithDay: true, // 不會拖過 22:00
     tags: ['table'],
@@ -168,5 +169,44 @@ export const TASKS = [
       { text: '「請隨意參觀！」', costMinutes: 1, effects: { inspectionResult: { escort: false } }, result: '' },
     ],
     onTimeout: { effects: { inspectionResult: { escort: false } }, text: '訪查員自己繞了一圈，在資料夾上寫了些什麼。' },
+  },
+  // ───────── Phase G：區管約談、客訴追擊電話 ─────────
+  {
+    id: 'districtTalk',
+    category: 'task',
+    title: '區管約談',
+    timeoutMinutes: 30,
+    tags: ['table'],
+    onStart: { visitor: { look: 'district', spot: 'meetingSeat' } },
+    location: { kind: 'tile', target: 'meetingTable' },
+    waitFor: 'visitor',
+    text: '區管坐在面談桌，翻開那本黑色的小本子：「這週記了三點喔。我們來聊聊——」',
+    choices: [
+      { text: '「是，我會改進。」（乖乖聽訓）', costMinutes: 20, busyText: '被區管約談',
+        result: '區管念了二十分鐘「SOP 的重要性」，最後拍拍你的肩：「下週看你的。」' },
+      { text: '「這週真的事情比較多……」（解釋）', costMinutes: 8, busyText: '向區管解釋', tags: ['interview'], roll: { base: 0.45, tag: 'interview' },
+        onSuccess: { effects: { talkScore: 1 }, text: '區管想了想：「好吧，情況特殊，這次記輕一點。」（約談少扣 1 分）' },
+        onFail: { effects: { talkScore: -1 }, text: '「藉口。」區管在本子上又畫了一筆。（約談多扣 1 分）' } },
+    ],
+    onTimeout: { effects: { talkScore: -1 }, text: '區管在面談桌等了半小時，留下一張便條：「明天開始每天回報。」（約談多扣 1 分）' },
+  },
+  {
+    id: 'followUpCall',
+    category: 'task',
+    title: '{student}的家長又打來客訴',
+    complaint: true, // 再處理不好：記點、口耳相傳（不會再追擊）
+    scaleNegatives: true, // 扣分跟事件一樣 × 難度的 negativeScale
+    timeoutMinutes: 15,
+    tags: [],
+    location: { kind: 'tile', target: 'phone' },
+    text: '電話響了。「喂？我是{student}的家長。昨天那件事你們到底有沒有要處理？我在家長群組問過了，大家都說……」',
+    choices: [
+      { text: '誠懇道歉，說明改善方案', costMinutes: 10, tags: ['interview'], roll: { base: 0.6, tag: 'interview' },
+        onSuccess: { effects: { targetSatisfaction: 8 }, text: '「……好，這次就相信你們。」家長終於掛電話了。' },
+        onFail: { effects: { targetSatisfaction: -4 }, text: '「道歉有什麼用？」嘟——家長群組又多了一則留言。' } },
+      { text: '送一堂免費輔導課賠罪', costMinutes: 4, effects: { targetSatisfaction: 3 }, result: '「免費的喔？……那好吧。」語氣軟了一點。' },
+      { text: '「這件事昨天不是處理過了嗎？」', costMinutes: 1, effects: { targetSatisfaction: -6 }, result: '電話那頭沉默了五秒，然後是很長很長的一段話。' },
+    ],
+    onTimeout: { effects: { targetSatisfaction: -8 }, text: '電話沒人接。十分鐘後，家長群組出現一張補習班招牌的照片，配文「大家評評理」。' },
   },
 ];

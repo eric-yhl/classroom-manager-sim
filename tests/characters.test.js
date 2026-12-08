@@ -28,9 +28,9 @@ for (const [id, m] of Object.entries(MANAGERS)) {
   });
 }
 
-test('traits (Phase F2 balance: soothe +15%／−10%, interview +5%) and the select-screen text agree', () => {
+test('traits (Phase F2 balance: soothe +15%／−10%; Phase G: interview +10%) and the select-screen text agree', () => {
   assert.deepEqual(MANAGERS.female.traits,
-    { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.05, facilityTimeMult: 1.2 });
+    { speedMult: 1, sootheMult: 1.15, interviewBonus: 0.1, facilityTimeMult: 1.2 });
   assert.deepEqual(MANAGERS.male.traits,
     { speedMult: 1.15, sootheMult: 0.9, interviewBonus: 0, facilityTimeMult: 0.8 });
   const pct = x => `${Math.round(x * 100)}%`;

@@ -138,9 +138,10 @@ test('below 40 withdraws: enrolled -1, removed from the schedule', () => {
   assert.equal(enrolledCount(g), 20);
   applySessionResult(g, s);
   assert.equal(st.status, 'withdrawn');
-  assert.equal(enrolledCount(g), 19);
+  const sib = st.siblingId != null ? 1 : 0; // Phase G：兄弟姊妹一起走
+  assert.equal(enrolledCount(g), 19 - sib);
   assert.equal(g.schedule.filter(e => e.studentId === st.id).length, 0);
-  assert.deepEqual(g.today.stats.withdrawals, [{ studentId: st.id, name: st.name }]);
+  assert.deepEqual(g.today.stats.withdrawals.slice(0, 1), [{ studentId: st.id, name: st.name, reason: 'low' }]);
 });
 
 test('lifecycle: students walk in, sit at their seat during the slot, leave with +2 and despawn', () => {
