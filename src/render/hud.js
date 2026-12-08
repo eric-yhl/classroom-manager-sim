@@ -15,6 +15,7 @@ import { deadlineLabel } from '../core/missions.js';
 import { nextDayWord } from '../core/clock.js';
 import { modeOf, modeLabel, strikeState, titleIndexFor, totalStars, competitorActive, gameStats, TITLES } from '../core/challenge.js';
 import { BADGES } from '../data/achievements.js';
+import { badgesOfDay } from '../core/achievements.js';
 import { badgeIcon, starIcon, titleIcon } from './icons.js';
 
 // 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
@@ -101,7 +102,7 @@ function el(tag, cls, text) {
 
 const signed = n => (n > 0 ? `+${n}` : `${n}`);
 export function goalValueText(p) {
-  if (p.signed) return `${signed(p.value)}／+${p.target}`;
+  if (p.signed) return `${signed(p.value)}／${signed(p.target)}`;
   return p.closed ? `${p.value}／${p.target}（停課 −${p.closed}）` : `${p.value}／${p.target}`;
 }
 
@@ -374,7 +375,12 @@ export function createHud(doc = document) {
       // 區管記點
       const sks = strikeState(state);
       const talkAt = modeOf(state).talkAt;
-      if (sks.talkPending) summaryBody.append(el('p', 'bad', `📋 區管約談：${nextDayWord(i.day)} 14:00 到 1F 面談桌（記滿 ${talkAt} 點，總分已扣 ${modeOf(state).talkPenalty} 分）。`));
+      if (sks.talkPending) {
+        // 約談前又記滿：還是一場約談，每次記滿都扣分
+        const n = Math.max(1, sks.pendingTalks ?? 1);
+        const why = n > 1 ? `記滿 ${talkAt} 點 ${n} 次，記點罰分 ${n} 次` : `記滿 ${talkAt} 點`;
+        summaryBody.append(el('p', 'bad', `📋 區管約談：${nextDayWord(i.day)} 14:00 到 1F 面談桌（${why}，總分已扣 ${n * modeOf(state).talkPenalty} 分）。`));
+      }
       else if (sks.points) summaryBody.append(el('p', 'warn', `📋 本週區管記點 ${sks.points}／${talkAt}。`));
       const todays = state.events.history.filter(h => h.day === i.day && h.text);
       if (todays.length) {
@@ -433,7 +439,7 @@ export function createHud(doc = document) {
           card.append(starRow(rec.stars, 4));
           const why = el('div', 'star-why');
           why.append(el('strong', null, `區管：「${rec.comment ?? ''}」`),
-            el('span', null, `目標 ${rec.count}／3${rec.clean ? '・這週很乾淨（記點少、沒被約談）+1 ★' : `・本週記點 ${rec.strikes ?? 0}${rec.talks ? `、約談 ${rec.talks} 次` : ''}（乾淨的一週多 1 顆星）`}`));
+            el('span', null, `目標 ${rec.count}／3${rec.clean ? '・這週很乾淨（記點少、沒被約談）+1 ★' : `・本週記點 ${rec.strikes ?? 0}${rec.talks ? `、記點罰分 ${rec.talks} 次` : ''}（乾淨的一週多 1 顆星）`}`));
           card.append(why);
           box.append(card);
           if (rec.promoted) {
@@ -451,6 +457,15 @@ export function createHud(doc = document) {
         } else if (rec.failed) {
           box.append(el('p', 'warn', '這週目標失敗了。'));
         }
+        summaryBody.append(box);
+      }
+      // Phase G：今天解鎖的成就（22:00 才解鎖的，結算開著時沒有提示，在這裡看得到）
+      const newBadges = badgesOfDay(state, i.day);
+      if (newBadges.length) {
+        const box = el('div', 'new-badges');
+        box.append(el('h3', null, `🏅 新成就（${newBadges.length}）`));
+        const unlocked = Object.fromEntries(newBadges.map(id => [id, { date: '', mode: state.mode }]));
+        box.append(badgeGrid(unlocked, { only: newBadges, fresh: newBadges }));
         summaryBody.append(box);
       }
 
@@ -511,7 +526,7 @@ export function createHud(doc = document) {
       row('區管加分任務', `完成 ${doneN}／${mh.length} 項（最多 +${MISSION_MAX}）`, `+${s.missions}`, 'bonus-row');
       row('經理評語', commentRowText(state), signed(s.comment), 'bonus-row');
       const talks = strikeState(state).talks.length;
-      row('區管約談', talks ? `被約談 ${talks} 次（最多扣 ${modeOf(state).talkPenaltyMax}）` : '一次都沒被約談', signed(s.talks ?? 0), 'bonus-row');
+      row('區管約談', talks ? `記點罰分 ${talks} 次（每次 −${modeOf(state).talkPenalty}，最多扣 ${modeOf(state).talkPenaltyMax}）` : '一次都沒被約談', signed(s.talks ?? 0), 'bonus-row');
       row('總分', '', String(s.total), 'total');
       finalBody.append(el('h3', null, over ? '目前的統計' : '分數明細'), table);
       if (mh.length) finalBody.append(el('h3', null, '加分任務'), missionHistoryList(state));
@@ -537,7 +552,7 @@ export function createHud(doc = document) {
       stat('休會', `${gs.withdrawals} 人`, gs.withdrawals ? 'bad-stat' : null);
       stat('招生', `${gs.enrollments} 人`);
       stat('面談家長', `${e.interviewsTotal} 次`);
-      stat('區管記點／約談', `${gs.strikes} 點／${gs.talks} 次`);
+      stat('區管記點／罰分', `${gs.strikes} 點／${gs.talks} 次`);
       stat('每週星星', gs.stars.length ? gs.stars.map(starsText).join('　') : '—');
       stat('最常出包', gs.mostFailed ? `${gs.mostFailed.title}（${gs.mostFailed.count} 次）` : '沒有');
       finalBody.append(ul);

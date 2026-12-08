@@ -1155,6 +1155,7 @@ function failureFallout(state, inst, def, outcome, out) {
   if (wom.length) out.push({ type: 'wordOfMouth', count: wom.length, title: titleOf(state, inst) });
   const f = scheduleFollowUp(state, sid, inst.defId);
   if (f) out.push({ type: 'followUpScheduled', studentId: sid });
+  return wom.length > 0;
 }
 
 function finish(state, inst, outcome, text, out) {
@@ -1163,10 +1164,12 @@ function finish(state, inst, outcome, text, out) {
   state.events.active.splice(i, 1);
   const def = defOf(inst);
   if (outcome === 'fail' && !inst.ephemeral) tally(state, 'fails', { defId: inst.defId, id: inst.id });
-  if (outcome === 'fail' || outcome === 'timeout') failureFallout(state, inst, def, outcome, out ?? []);
+  const heard = (outcome === 'fail' || outcome === 'timeout') && failureFallout(state, inst, def, outcome, out ?? []);
   cleanup(state, inst);
   if (!inst.ephemeral) pushHistory(state, { title: titleOf(state, inst), text: text ?? '', outcome, kind: def.kind });
   out?.push({ type: outcome === 'timeout' ? 'eventTimeout' : 'eventResolved', id: inst.id, kind: def.kind, title: titleOf(state, inst), text: text ?? '', at: nowAbs(state) });
+  // 口耳相傳讓同學休會了 → 跟他有關的事件、預約馬上收掉（不用等下一個檢查點）
+  if (heard) purgeWithdrawn(state, out ?? []);
 }
 
 function timeout(state, inst, out) {
@@ -1250,7 +1253,10 @@ export function choose(state, instId, index, opts = {}) {
     if (ws) inst.flags.readyAt = nowAbs(state) + ws;
     out.push({ type: 'eventStep', id: inst.id, text });
   } else {
-    finish(state, inst, success === false ? 'fail' : 'done', text, out);
+    // 客訴事件（complaint）最後的結果讓學生滿意度淨下降（沒擲骰的爛回答，例如 P1「送分題」）也算處理失敗：
+    // 記點、口耳相傳、隔天再打來，跟誠實嘗試但擲骰失敗一樣（亂回答不會比認真處理還划算）
+    const failed = success === false || (def.complaint && satGain < 0);
+    finish(state, inst, failed ? 'fail' : 'done', text, out);
   }
   return { ok: true, text, success, next, out };
 }

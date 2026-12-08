@@ -12,13 +12,14 @@ import {
   competitorActive, wordOfMouth, dueFollowUps, gameStats, plainTitle, updateFarewells,
 } from '../src/core/challenge.js';
 import {
-  evaluateBadges, BADGE_CHECKS, BADGE_IDS, loadAchievements, recordBadges, savePreferredMode, ACH_KEY,
+  evaluateBadges, BADGE_CHECKS, BADGE_IDS, loadAchievements, recordBadges, savePreferredMode, ACH_KEY, badgesOfDay,
 } from '../src/core/achievements.js';
 import { BADGES, MEDAL, GLYPHS, STAR, TIER_PALETTES } from '../src/data/achievements.js';
 import { EVENTS } from '../src/data/events.js';
 import { CONFIG } from '../src/data/config.js';
 import { rand } from '../src/core/rng.js';
 import { soloRun } from './helpers/humanBot.js';
+import { goalValueText } from '../src/render/hud.js';
 
 const hm = (h, m = 0) => h * 60 + m;
 const T = CONFIG.time;
@@ -70,17 +71,18 @@ test('createGame stores the difficulty; unknown modes fall back to normal; old s
   assert.equal(modeOf({ mode: 'hard' }), CONFIG.modes.hard);
 });
 
-test('hard: event timeouts × timeoutScale rounded to checkpoints (≥ 10), per-event overrides, tasks untouched', () => {
+test('hard: event timeouts × timeoutScale rounded to checkpoints (≥ 15, ≤ normal), per-event overrides, tasks untouched', () => {
   const hard = { mode: 'hard' };
   const S1 = DEFS.get('S1');
   assert.equal(eventTimeout(S1, { mode: 'normal' }), S1.timeoutMinutes);
-  const want = Math.max(10, Math.round((S1.timeoutMinutes * CONFIG.modes.hard.timeoutScale) / 5) * 5);
+  const want = Math.min(S1.timeoutMinutes, Math.max(15, Math.round((S1.timeoutMinutes * CONFIG.modes.hard.timeoutScale) / 5) * 5));
   assert.equal(eventTimeout(S1, hard), want);
-  assert.ok(want < S1.timeoutMinutes, 'S1 is shorter in hard');
+  const long = [...DEFS.values()].find(d => d.kind === 'event' && d.timeoutMinutes >= 25 && d.hardTimeoutMinutes == null);
+  assert.ok(eventTimeout(long, hard) < long.timeoutMinutes, `${long.id} is shorter in hard`);
   for (const def of DEFS.values()) {
     const t = eventTimeout(def, hard);
     if (def.kind !== 'event') { assert.equal(t, def.timeoutMinutes, `${def.id} task unchanged`); continue; }
-    assert.ok(t <= def.timeoutMinutes && t >= 10 && t % CONFIG.events.checkEveryMinutes === 0, `${def.id}: ${t}`);
+    assert.ok(t <= def.timeoutMinutes && t >= Math.min(10, def.timeoutMinutes) && t % CONFIG.events.checkEveryMinutes === 0, `${def.id}: ${t}`);
     if (def.hardTimeoutMinutes != null) assert.equal(t, def.hardTimeoutMinutes);
   }
   // 實際建立的實例
@@ -531,4 +533,146 @@ test('hard and normal from the same seed share the schedule (difficulty does not
   const b = createGame({ managerId: 'female', seed: 64, mode: 'hard' });
   assert.equal(JSON.stringify(a.schedule), JSON.stringify(b.schedule));
   assert.equal(JSON.stringify(a.today.sessions), JSON.stringify(b.today.sessions));
+});
+
+// ───────── Phase G 審查修正 ─────────
+
+// I1：客訴事件裡「沒擲骰的爛選項」（滿意度淨下降）跟誠實嘗試但擲骰失敗一樣算處理失敗：記點、失敗紀錄、隔天再打來
+test('complaints: a rude answer counts as a failure, never better off than an honest attempt that fails', () => {
+  withConfig('modes.normal.followUpChance', 1, () => {
+    const cases = [['P1', /送分題/], ['P7', /自己喬/], ['followUpCall', /昨天不是處理過/], ['P1', /耐心說明/, rigged(false, 0.95)]];
+    for (const [id, re, rng] of cases) {
+      const g = quiet(51);
+      to(g, hm(15));
+      const sid = g.students.find(s => s.status === 'enrolled').id;
+      const inst = id === 'followUpCall' ? createInstance(g, id, { studentId: sid }) : spawnEvent(g, id, { bind: { studentId: sid } });
+      assert.ok(inst, id);
+      if (id === 'P7') { choose(g, inst.id, 0); g.player.busyUntil = null; }
+      const i = availableChoices(g, inst).find(c => re.test(c.text)).index;
+      choose(g, inst.id, i, rng ? { rng } : {});
+      assert.ok(!g.events.active.includes(inst), `${id} finished`);
+      assert.equal(strikeState(g).total, CONFIG.challenge.strikeFail, `${id} ${re}: strike`);
+      assert.equal(g.tally.fails.at(-1)?.defId, id, `${id}: counted as a failure`);
+      assert.equal(g.events.history.at(-1).outcome, 'fail');
+      if (id !== 'followUpCall') assert.equal(g.followUps.length, 1, `${id}: the parent calls again tomorrow`);
+    }
+    // 好的選項（滿意度沒有下降）照樣是「完成」
+    const g = quiet(51);
+    to(g, hm(15));
+    const p = spawnEvent(g, 'P1');
+    choose(g, p.id, availableChoices(g, p).find(c => /請老師幫他加強/.test(c.text)).index);
+    assert.equal(strikeState(g).total, 0);
+    assert.equal(g.events.history.at(-1).outcome, 'done');
+    assert.equal(g.followUps?.length ?? 0, 0);
+  });
+});
+
+// I2：第 20 天收店後不再跑每晚的流失（不會把通關的一局變成 Game Over）
+test('no nightly churn after the last day closes: a finished run cannot turn into a game over', () => {
+  const g = quiet(9);
+  toDay(g, T.totalDays);
+  assert.equal(g.finished, false);
+  withConfig('challenge.churn.perPoint', 1, () => {
+    const en = g.students.filter(s => s.status === 'enrolled');
+    en.slice(CONFIG.gameOver.minEnrolled).forEach(s => withdraw(g, s));
+    const last = g.students.filter(s => s.status === 'enrolled');
+    last.forEach(s => { s.siblingId = undefined; s.satisfaction = 80; });
+    last[0].satisfaction = 55;
+    last[0].meetingPending = true;
+    assert.deepEqual(nightly(g), [], 'nightly does nothing on the last day');
+    const ev = to(g, T.dayEnd + 1);
+    assert.equal(enrolledCount(g), CONFIG.gameOver.minEnrolled);
+    assert.ok(!ev.some(e => e.type === 'gameOver' || e.type === 'withdrawn'));
+    assert.equal(g.finished, false);
+    advanceDay(g);
+    assert.equal(g.ending.kind, 'graded');
+  });
+});
+
+// 困難模式的期限下限：最少 15 分（但不會比普通還長）
+test('hard timeouts never drop below 15 minutes (or the normal timeout, if shorter)', () => {
+  for (const def of DEFS.values()) {
+    if (def.kind !== 'event' || !Number.isFinite(def.timeoutMinutes) || def.hardTimeoutMinutes != null) continue;
+    const t = eventTimeout(def, { mode: 'hard' });
+    assert.ok(t >= Math.min(15, def.timeoutMinutes) && t <= def.timeoutMinutes, `${def.id}: ${t}`);
+  }
+  assert.equal(eventTimeout({ kind: 'event', timeoutMinutes: 10 }, { mode: 'hard' }), 10);
+  assert.equal(eventTimeout({ kind: 'event', timeoutMinutes: 20 }, { mode: 'hard' }), 15);
+});
+
+// M1：週五晚上的流失在本週評價「之後」（21:59 看到達成的目標，不會被半夜的流失算成失敗）
+test('Friday: the week is graded before the overnight churn', () => {
+  const g = quiet(44);
+  g.competitor.status = 'ended';
+  toDay(g, 5);
+  to(g, T.dayEnd - 1);
+  withConfig('challenge.churn.perPoint', 1, () => {
+    const before = enrolledCount(g);
+    for (const s of g.students) { s.siblingId = undefined; if (s.status === 'enrolled') s.satisfaction = 80; }
+    const low = g.students.filter(s => s.status === 'enrolled').slice(0, 2);
+    for (const s of low) { s.satisfaction = 50; s.meetingPending = true; }
+    const ev = to(g, T.dayEnd + 1);
+    const iEval = ev.findIndex(e => e.type === 'weekEvaluated');
+    const iGone = ev.findIndex(e => e.type === 'withdrawn');
+    assert.ok(iEval >= 0 && iGone > iEval, 'graded first, churn after');
+    assert.equal(enrolledCount(g), before - low.length, 'the low students did leave overnight');
+    const rec = g.goalHistory.find(h => h.week === 1);
+    const enrolledGoal = rec.goals.find(x => x.id === 'enrolled');
+    if (enrolledGoal) assert.equal(enrolledGoal.value, before - g.week.goals.enrolledAtStart);
+  });
+});
+
+// M2：約談前又記滿一次 → 只有一場約談，但兩次罰分都記清楚（約談時一起算）
+test('two penalties before one meeting: one talk, both penalties accounted and worded', () => {
+  const g = quiet(12);
+  to(g, hm(15));
+  const talkAt = CONFIG.modes.normal.talkAt;
+  for (let k = 0; k < talkAt * 2; k++) addStrike(g, 'test');
+  const s = strikeState(g);
+  assert.equal(s.talks.length, 2);
+  assert.equal(s.pendingTalks, 2, 'the upcoming meeting covers two penalties');
+  assert.equal(g.bonus.talks, -2 * CONFIG.modes.normal.talkPenalty);
+  assert.match(g.inbox.at(-1).text, /一起/);
+  to(g, hm(22) + 1);
+  advanceDay(g);
+  assert.equal(g.events.active.filter(i => i.defId === 'districtTalk').length, 1, 'one meeting');
+  assert.equal(s.pendingTalks, 0);
+});
+
+// M3：當天解鎖的成就（結算畫面列出來，22:00 解鎖的沒有提示也看得到）
+test('badges unlocked today are listed for the summary', () => {
+  const g = quiet(3);
+  g.badges = [{ id: BADGE_IDS[0], day: 1 }, { id: BADGE_IDS[1], day: 2 }];
+  assert.deepEqual(badgesOfDay(g, 2), [BADGE_IDS[1]]);
+  assert.deepEqual(badgesOfDay(g, 3), []);
+  assert.deepEqual(badgesOfDay({}, 1), []);
+});
+
+// M5：客訴失敗的口耳相傳讓學生休會 → 跟他有關的事件馬上收掉
+test('word of mouth that makes a student leave purges that student\'s events right away', () => {
+  const g = quiet(21);
+  to(g, hm(18, 50));
+  const seated = g.today.sessions.filter(s => s.slot === 2 && s.status === 'seated');
+  assert.ok(seated.length >= 2);
+  const target = seated[0].studentId;
+  const peer = seated[1];
+  const pst = studentById(g, peer.studentId);
+  pst.siblingId = undefined;
+  // 同學已經下課在門口等（不在課堂上：滿意度直接算）、只差一點就休會
+  peer.status = 'waiting';
+  pst.satisfaction = CONFIG.students.withdrawBelow;
+  const other = createInstance(g, 'followUpCall', { studentId: peer.studentId });
+  const p1 = spawnEvent(g, 'P1', { bind: { studentId: target } });
+  const out = [];
+  const r = choose(g, p1.id, availableChoices(g, p1).find(c => /送分題/.test(c.text)).index);
+  out.push(...r.out);
+  assert.equal(pst.status, 'withdrawn', 'the peer left after hearing about it');
+  assert.ok(!g.events.active.includes(other), 'the peer\'s call is gone immediately');
+  assert.ok(out.some(e => e.type === 'eventResolved' && e.id === other.id));
+});
+
+// HUD：負的目標不會顯示成「+-5」
+test('goal text uses a signed formatter for the target', () => {
+  assert.equal(goalValueText({ signed: true, value: -2, target: -5 }), '-2／-5');
+  assert.equal(goalValueText({ signed: true, value: 3, target: 2 }), '+3／+2');
 });

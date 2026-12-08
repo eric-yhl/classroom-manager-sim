@@ -74,7 +74,7 @@ export function createGame({ managerId, seed = 1, mode = 'normal' }) {
     ending: null, // 結局 { kind, reason, grade, score, ... }
     interviewsTotal: 0,
     // ── Phase G ──
-    strikes: null, // 區管記點 { week, points, earned, total, talks: [{ day, week, penalty }], talkPending }（core/challenge.js）
+    strikes: null, // 區管記點 { week, points, earned, total, talks: [{ day, week, penalty }], talkPending, pendingTalks }（core/challenge.js）
     competitor: planCompetitor(seed), // 對面新開補習班 { day, until, status }
     followUps: [], // 客訴的追擊電話 { day, minute, studentId, from }
     farewells: [], // 剛休會、還沒在地圖上「收書包」走出去的學生 id
@@ -130,6 +130,7 @@ export function startDay(state) {
   const strikes = strikeState(state);
   if (strikes.talkPending && !closed) {
     strikes.talkPending = false;
+    strikes.pendingTalks = 0;
     createInstance(state, 'districtTalk', {}, { rng: createRng(deriveSeed(state.seed, 'talk', day)) });
   }
 }
@@ -196,7 +197,6 @@ function subStep(state, minutes, events, checkpoint) {
   if (state.clock.ended) {
     endDayEvents(state);
     closeDay(state);
-    events.push(...nightly(state)); // 對面補習班的額外下滑、低滿意度學生不續報（Phase G）
     state.npcs = [];
     state.today.ended = true;
   }
@@ -209,6 +209,9 @@ function subStep(state, minutes, events, checkpoint) {
   if (state.clock.ended && weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1) {
     events.push({ type: 'weekEvaluated', record: rateWeek(state, evaluateWeek(state)) });
   }
+  // 夜裡（Phase G）：對面補習班的額外下滑、低滿意度學生不續報。在經理、加分任務、週五評價「之後」：
+  // 21:59 看到達成的目標，不會被半夜的流失改成失敗（週五晚上走的人算進下一週的起點）。最後一天不跑（nightly 自己擋）
+  if (state.clock.ended) events.push(...nightly(state));
   // 在籍低於 10 人：隨時檢查，立刻提早結束（§9）
   const reason = gameOverReason(state);
   if (reason) {

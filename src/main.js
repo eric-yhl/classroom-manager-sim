@@ -105,6 +105,8 @@ const ui = {
 // 事件對話框另外處理：CONFIG.dialogPausesClock 時，對話框開著也暫停（見 update）。
 const PAUSING_SCREENS = new Set(['summary', 'final', 'title', 'help']);
 const DEBUG = params.has('debug');
+// ?debug=1 的局（主控台可以改狀態）拿到的成就不存進跨局紀錄
+const badgeStore = DEBUG ? null : storage;
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
@@ -391,8 +393,8 @@ function syncBadges(now = performance.now()) {
   if (ui.badgesSeen >= list.length) return;
   const fresh = list.slice(ui.badgesSeen).map(b => b.id);
   ui.badgesSeen = list.length;
-  recordBadges(storage, fresh, state.mode);
-  if (ui.modal) return;
+  recordBadges(badgeStore, fresh, state.mode);
+  if (ui.modal) return; // 結算／結局開著：不提示（結算畫面列出「新成就」）
   for (const id of fresh) {
     toast(`🏅 解鎖成就：「${badgeById(id)?.name ?? id}」`, 3600);
     celebrate(now, '成就解鎖！');
@@ -517,7 +519,7 @@ function beginPlay(s) {
   Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
   // Phase G：讀檔前就有的成就、休會不用再提示（成就還是補存一次）
   ui.badgesSeen = state.badges?.length ?? 0;
-  recordBadges(storage, (state.badges ?? []).map(b => b.id), state.mode);
+  recordBadges(badgeStore, (state.badges ?? []).map(b => b.id), state.mode);
   ui.wdDay = state.clock.day;
   ui.wdSeen = state.today?.stats.withdrawals.length ?? 0;
   celebrations.clear();
@@ -880,7 +882,9 @@ function handleEvents(events) {
     } else if (e.type === 'strike') {
       toast(`📋 區管記點 +1：${e.reason}（本週 ${e.points}／${modeOf(state).talkAt}）`, 3400);
     } else if (e.type === 'talkScheduled') {
-      toast(e.last ? `📋 記滿 ${modeOf(state).talkAt} 點！區管直接寫進考核（總分 −${e.penalty}）。` : `📋 記滿 ${modeOf(state).talkAt} 點！區管要約談（總分 −${e.penalty}，看訊息匣）`, 4200);
+      toast(e.last ? `📋 記滿 ${modeOf(state).talkAt} 點！區管直接寫進考核（總分 −${e.penalty}）。`
+        : e.again ? `📋 又記滿 ${modeOf(state).talkAt} 點！記點罰分再一次（總分 −${e.penalty}），約談時一起算。`
+        : `📋 記滿 ${modeOf(state).talkAt} 點！區管要約談（總分 −${e.penalty}，看訊息匣）`, 4200);
     } else if (e.type === 'wordOfMouth') {
       toast(`💬 消息傳開了：同時段的 ${e.count} 位學生也聽說了「${e.title}」……`, 3200);
     } else if (e.type === 'badge') {

@@ -57,6 +57,9 @@ export function evaluateBadges(state) {
 
 export const badgeById = id => BADGES.find(b => b.id === id) ?? null;
 
+// 這一天解鎖的成就（結算畫面：22:00 才解鎖的，結算開著時沒有提示，列在結算裡）
+export const badgesOfDay = (state, day) => (state.badges ?? []).filter(b => b.day === day).map(b => b.id);
+
 // ───────── 跨局保存 ─────────
 // { version: 1, unlocked: { [id]: { date, mode } }, mode: 上次選的難度 }
 

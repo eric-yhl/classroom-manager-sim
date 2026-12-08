@@ -25,7 +25,7 @@ export const modeLabel = mode => (CONFIG.modes[mode] ?? CONFIG.modes.normal).lab
 
 // ───────── 難度：事件期限、頻率、成功率文字 ─────────
 
-// 事件的期限（遊戲分鐘）。困難：× timeoutScale，四捨五入到 5 分鐘（檢查點），最少 10 分；
+// 事件的期限（遊戲分鐘）。困難：× timeoutScale，四捨五入到 5 分鐘（檢查點），最少 15 分（但不會比普通還長）；
 // 個別事件可以用 hardTimeoutMinutes 指定（太短會來不及的多步驟事件）。系統任務、加分任務不變。
 export function eventTimeout(def, state) {
   const t = def.timeoutMinutes;
@@ -33,7 +33,7 @@ export function eventTimeout(def, state) {
   if (def.kind !== 'event' || t === 'dayEnd' || !Number.isFinite(t) || scale === 1) return t;
   if (state?.mode === 'hard' && def.hardTimeoutMinutes != null) return def.hardTimeoutMinutes;
   const step = CONFIG.events.checkEveryMinutes;
-  return Math.max(10, Math.round((t * scale) / step) * step);
+  return Math.min(t, Math.max(15, Math.round((t * scale) / step) * step));
 }
 
 // 困難模式的成功率只給感覺，不給數字
@@ -79,13 +79,18 @@ export function addStrike(state, reason, out = [], n = 1) {
   state.bonus.talks = (state.bonus.talks ?? 0) - penalty;
   s.talks.push({ day: state.clock.day, week: weekOf(state.clock.day), penalty });
   const last = isLastDay(state.clock);
+  // 還沒約談又記滿一次：還是只有一場約談，但每次記滿都扣分；pendingTalks＝下一場約談要一起算的罰分次數
+  const again = s.talkPending;
   s.talkPending = !last;
+  s.pendingTalks = last ? 0 : (again ? s.pendingTalks ?? 1 : 0) + 1;
   const when = weekdayIndexOf(state.clock.day) === CONFIG.time.daysPerWeek - 1 ? '下週一' : '明天';
   const text = last
     ? '最後一天還記到第三點……我會直接寫進你的考核。'
-    : TALK_TEXTS[(s.talks.length - 1) % TALK_TEXTS.length].replace('{when}', when);
+    : again
+      ? `約談還沒談，你又記滿 ${m.talkAt} 點了。${when} 14:00 的約談一起算（這是第 ${s.pendingTalks} 次罰分）。`
+      : TALK_TEXTS[(s.talks.length - 1) % TALK_TEXTS.length].replace('{when}', when);
   pushInbox(state, { from: '區管', title: `約談通知（記滿 ${m.talkAt} 點）`, text: `${text}\n（約談：總分 −${penalty}）` });
-  out.push({ type: 'talkScheduled', penalty, last });
+  out.push({ type: 'talkScheduled', penalty, last, again: again && !last });
 }
 
 // 約談的選項／逾時：多扣或退回一點（不會變成加分）
@@ -203,8 +208,9 @@ export function competitorDay(state) {
 }
 
 // 22:00（closeDay 之後）：對面開幕期間多下滑一點；滿意度低於 60% 的學生可能不續報。回傳畫面用的事件。
+// 最後一天收店之後就結算了：不再流失（不會把通關的一局變成 Game Over）
 export function nightly(state) {
-  if (state.today?.closed) return [];
+  if (state.today?.closed || isLastDay(state.clock)) return [];
   const out = [];
   const comp = competitorActive(state);
   if (comp) {
