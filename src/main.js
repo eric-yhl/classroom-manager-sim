@@ -31,6 +31,12 @@ import { findPath } from './core/pathfind.js';
 import { rantPrompt, answerRant, presentRant, startManagerDay, planManagerVisit, MANAGER_NPC_ID } from './core/managerVisit.js';
 import { npcDrawPos } from './core/npc.js';
 import { RANT_CHOICES, EXCUSES } from './data/manager.js';
+import { modeOf, modeLabel, oddsText, strikeState, addStrike as addStrikeDbg } from './core/challenge.js';
+import { loadAchievements, recordBadges, savePreferredMode, badgeById, BADGE_IDS } from './core/achievements.js';
+import { badgeGrid, WITHDRAW_REASONS } from './render/hud.js';
+import { badgeIcon } from './render/icons.js';
+import { createCelebrations } from './render/celebrate.js';
+import { BADGES } from './data/achievements.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -52,6 +58,7 @@ const labelsBtn = document.getElementById('labels-btn');
 const labelLayer = createLabelLayer(document.getElementById('labels'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
 const floaters = createFloaterLayer(document.getElementById('floaters'), { tilePx: TILE_PX, offsetY: TOP_MARGIN });
 const hud = createHud();
+const celebrations = createCelebrations(); // Phase G：慶祝的閃光（canvas）
 const toastEl = document.getElementById('toast');
 const logEl = document.getElementById('eventlog');
 const goalsEl = document.getElementById('goals');
@@ -135,6 +142,9 @@ function openHelp() {
     return;
   }
   ui.modal = 'help';
+  const data = loadAchievements(storage);
+  document.getElementById('help-badges-title').textContent = `成就（${Object.keys(data.unlocked).length}／${BADGE_IDS.length}）`;
+  document.getElementById('help-badges').replaceChildren(badgeGrid(data.unlocked, { fresh: (state.badges ?? []).map(b => b.id), scale: 2 }));
   helpEl.hidden = false;
   dismissNotice();
   document.getElementById('help-close').focus();
@@ -170,7 +180,7 @@ const TUTORIAL = [
 ];
 const TUTORIAL_FIRST_EVENT = '「！」出現了：走到旁邊（面對它）按空白鍵處理。在另一層樓的事看上方的提示。';
 function tutorialTick() {
-  if (!state || state.clock.day !== 1 || ui.modal || state.today?.closed) return;
+  if (!state || state.clock.day !== 1 || ui.modal || state.today?.closed || !modeOf(state).tutorial) return;
   ui.tutorialShown ??= new Set();
   for (const [i, t] of TUTORIAL.entries()) {
     if (state.clock.minute >= t.minute && !ui.tutorialShown.has(i)) {
@@ -330,12 +340,88 @@ function showTitle() {
   const msg = document.getElementById('save-msg');
   if (!preview.error) {
     btn.hidden = false;
-    document.getElementById('continue-info').textContent = `第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}`;
+    document.getElementById('continue-info').textContent = `第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}・${modeLabel(preview.mode)}`;
   } else btn.hidden = true;
+  refreshTitleExtras();
   const text = !storage ? SAVE_ERROR_TEXT.unavailable : SAVE_ERROR_TEXT[preview.error];
   msg.hidden = !text;
   msg.textContent = text ?? '';
   (btn.hidden ? document.getElementById('btn-new') : btn).focus({ preventScroll: true });
+}
+
+// ───────── Phase G：難度選擇、成就一覽 ─────────
+let newMode = loadAchievements(storage).mode;
+function setNewMode(mode) {
+  newMode = mode;
+  savePreferredMode(storage, mode);
+  for (const b of document.querySelectorAll('.mode-btn')) b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+}
+for (const b of document.querySelectorAll('.mode-btn')) b.addEventListener('click', () => setNewMode(b.dataset.mode));
+function refreshTitleExtras() {
+  setNewMode(newMode);
+  const got = Object.keys(loadAchievements(storage).unlocked).length;
+  document.getElementById('badges-btn-text').textContent = `成就 ${got}／${BADGE_IDS.length}`;
+  const icon = document.getElementById('badges-btn-icon');
+  const best = BADGES.filter(b => loadAchievements(storage).unlocked[b.id]).at(-1);
+  icon.replaceChildren(badgeIcon(best ?? BADGES[0], { locked: !best, scale: 2 }));
+}
+const badgesEl = document.getElementById('badges');
+function openBadges() {
+  const data = loadAchievements(storage);
+  const got = Object.keys(data.unlocked).length;
+  document.getElementById('badges-sub').textContent = storage
+    ? `已解鎖 ${got}／${BADGE_IDS.length}。成就記在這個瀏覽器裡（跟存檔分開，開新遊戲不會清掉）。`
+    : '這個瀏覽器不能儲存資料（可能是隱私模式），成就不會被記住。';
+  document.getElementById('badges-body').replaceChildren(badgeGrid(data.unlocked, { scale: 3 }));
+  badgesEl.hidden = false;
+  document.getElementById('badges-close').focus({ preventScroll: true });
+}
+function closeBadges() {
+  badgesEl.hidden = true;
+  document.getElementById('btn-badges').focus({ preventScroll: true });
+}
+document.getElementById('btn-badges').addEventListener('click', openBadges);
+document.getElementById('badges-close').addEventListener('click', closeBadges);
+badgesEl.addEventListener('keydown', e => { if (e.key === 'Escape') closeBadges(); });
+
+// 這一局新解鎖的成就：存到 localStorage（跟存檔分開）、提示、慶祝
+function syncBadges(now = performance.now()) {
+  if (!state) return;
+  const list = state.badges ?? [];
+  if (ui.badgesSeen >= list.length) return;
+  const fresh = list.slice(ui.badgesSeen).map(b => b.id);
+  ui.badgesSeen = list.length;
+  recordBadges(storage, fresh, state.mode);
+  if (ui.modal) return;
+  for (const id of fresh) {
+    toast(`🏅 解鎖成就：「${badgeById(id)?.name ?? id}」`, 3600);
+    celebrate(now, '成就解鎖！');
+  }
+}
+
+// 慶祝：教室長周圍炸開一圈閃光＋跳出金色的字
+function celebrate(now, text = null) {
+  if (!state) return;
+  const c = playerCenter(now);
+  celebrations.burst(state.player.floor, c.x, c.y - 4, now, { count: 10, radius: 18 });
+  if (text) floaters.spawn(text, state.player.x, state.player.y - 1.6, cssScale, 'celebrate');
+}
+
+// 今天新的休會（任何原因：滿意度、不續報、被挖走、兄弟姊妹）→ 提示
+function syncWithdrawals() {
+  const list = state.today?.stats.withdrawals ?? [];
+  if (ui.wdDay !== state.clock.day) {
+    ui.wdDay = state.clock.day;
+    ui.wdSeen = 0;
+  }
+  if (ui.wdSeen >= list.length) return;
+  const fresh = list.slice(ui.wdSeen);
+  ui.wdSeen = list.length;
+  if (ui.modal || state.clock.ended) return;
+  for (const w of fresh) {
+    const why = WITHDRAW_REASONS[w.reason];
+    toast(`🎒 ${w.name} 休會了${why ? `（${why}）` : ''}……`, 3600);
+  }
 }
 
 function showSelect() {
@@ -418,7 +504,7 @@ function start(id) {
   const seed = firstGame ? SEED : (Date.now() >>> 0);
   firstGame = false;
   clearSave(storage); // 已經確認要覆蓋舊存檔
-  beginPlay(createGame({ managerId: id, seed }));
+  beginPlay(createGame({ managerId: id, seed, mode: newMode }));
 }
 
 function beginPlay(s) {
@@ -429,6 +515,12 @@ function beginPlay(s) {
   playEl.hidden = false;
   hud.reset();
   Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
+  // Phase G：讀檔前就有的成就、休會不用再提示（成就還是補存一次）
+  ui.badgesSeen = state.badges?.length ?? 0;
+  recordBadges(storage, (state.badges ?? []).map(b => b.id), state.mode);
+  ui.wdDay = state.clock.day;
+  ui.wdSeen = state.today?.stats.withdrawals.length ?? 0;
+  celebrations.clear();
   ui.toasts.length = 0;
   ui.tips.length = 0;
   ui.noticeQueue.length = 0;
@@ -447,6 +539,7 @@ function openBlockingScreen() {
   if (screen) dismissNotice();
   if (screen === 'summary') hud.showSummary(state);
   else if (screen === 'final') {
+    syncBadges(); // 通關才拿得到的成就（advanceDay 的 finishGame 之後）
     clearSave(storage); // 結束的遊戲不能「繼續」
     if (dialog.open) closeDialog();
     hud.showFinal(state);
@@ -552,7 +645,7 @@ function toast(text, ms = 2200, { tip = false, now: urgent = false } = {}) {
 function choiceMeta(c) {
   const parts = [];
   if (c.cost > 0) parts.push(`${Math.round(c.cost)} 分`);
-  if (c.roll != null) parts.push(`成功率 ${Math.round(c.roll * 100)}%`);
+  if (c.roll != null) parts.push(modeOf(state).fuzzyOdds ? oddsText(c.roll) : `成功率 ${Math.round(c.roll * 100)}%`);
   return parts.length ? `〔${parts.join('・')}〕` : '';
 }
 
@@ -754,6 +847,7 @@ function handleEvents(events) {
       toast(`⌛ ${e.title}：${e.text}`, 3600);
     } else if (e.type === 'missionDone') {
       toast(`★ 加分任務完成：${e.title}（+${e.awarded}${e.awarded < e.points ? '，加分已達上限' : ''}）`, 3600);
+      celebrate(performance.now(), `★ +${e.awarded}`);
     } else if (e.type === 'trashReminder') {
       toast('🗑 10 分鐘後（19:00）要倒垃圾：2F 廁所和 1F 的垃圾桶，19:30 前拿到門口！', 4200);
     } else if (e.type === 'missionCancelled') {
@@ -776,9 +870,21 @@ function handleEvents(events) {
     } else if (e.type === 'eventSpawned' && e.kind === 'event') {
       toast(`！ ${e.title}`, 2000);
     } else if (e.type === 'enrolled') {
-      toast(`新生入會：${e.name}！`, 3200);
+      toast(`🎉 新生入會：${e.name}！`, 3200);
+      celebrate(performance.now(), '新生入會！');
     } else if (e.type === 'withdrawn') {
-      toast(`${e.name} 休會了……`, 3200);
+      // 提示在 syncWithdrawals（所有原因的休會都會經過 today.stats.withdrawals）
+    } else if (e.type === 'rescued') {
+      toast(`💖 ${e.name} 的家長放心了！（滿意度回來了）`, 3200);
+      celebrate(performance.now(), '救回來了！');
+    } else if (e.type === 'strike') {
+      toast(`📋 區管記點 +1：${e.reason}（本週 ${e.points}／${modeOf(state).talkAt}）`, 3400);
+    } else if (e.type === 'talkScheduled') {
+      toast(e.last ? `📋 記滿 ${modeOf(state).talkAt} 點！區管直接寫進考核（總分 −${e.penalty}）。` : `📋 記滿 ${modeOf(state).talkAt} 點！區管要約談（總分 −${e.penalty}，看訊息匣）`, 4200);
+    } else if (e.type === 'wordOfMouth') {
+      toast(`💬 消息傳開了：同時段的 ${e.count} 位學生也聽說了「${e.title}」……`, 3200);
+    } else if (e.type === 'badge') {
+      // 提示、存檔在 syncBadges
     } else if (e.type === 'notice') {
       toast(e.text, 3200);
     } else if (e.type === 'binCollected') {
@@ -787,6 +893,7 @@ function handleEvents(events) {
       toast(`🌀 第${e.day}天颱風停課！快到電話通知家長。`, 4200);
     } else if (e.type === 'trashDone') {
       toast('垃圾準時拿到門口了！（倒垃圾 +1）', 2600);
+      celebrate(performance.now(), '倒垃圾 +1');
     } else if (e.type === 'gameOver') {
       ui.anim = null;
       if (dialog.open) closeDialog();
@@ -821,6 +928,7 @@ function updatePlayer(now) {
   if (floorChanged) {
     ui.stairLock = dir;
     floaters.clear();
+    celebrations.clear();
   }
   if (sameFloorMove || floorChanged) {
     closeDropdowns(); // 小標籤模式：訊息匣、事件紀錄的下拉在走路時收起來
@@ -850,6 +958,8 @@ function update(now) {
       return !inst;
     });
   }
+  syncBadges(now);
+  syncWithdrawals();
   updatePlayer(now);
   syncDialog();
   syncRant();
@@ -923,6 +1033,7 @@ function render(now) {
     drawDarkness(ctx, c.x, c.y, now, seated.map(s => ({ x: s.npc.x * TILE_PX + 8, y: s.npc.y * TILE_PX - 2 })));
   }
   drawEventMarkers(ctx, state, p.floor, now);
+  celebrations.draw(ctx, p.floor, now);
 
   // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
   labelLayer.update(isBusy(state) ? NO_LABELS : visibleLabels(p, showAllLabels), cssScale, screenSize);
@@ -983,6 +1094,9 @@ if (DEBUG) {
     // Phase F1 驗證用
     closeTomorrow: () => { const out = []; closeTomorrow(state, out); handleEvents(out); return state.closedDays; },
     setFlag: (k, v = true) => { state.flags[k] = v; },
+    // Phase G 驗證用
+    strike: (n = 1) => { const out = []; for (let i = 0; i < n; i++) addStrikeDbg(state, '除錯', out); handleEvents(out); return strikeState(state); },
+    celebrate: text => celebrate(performance.now(), text ?? '新生入會！'),
     setRain: (v = true) => { state.today.rainy = v; },
     // Phase F2：走到某個實例目前這一步的地點（座位、物件、人物、樓層）要按的方向鍵；全館事件回傳 []
     keysFor: instId => {
