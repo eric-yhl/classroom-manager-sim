@@ -434,6 +434,15 @@ function layoutTouch(shape) {
   toastEl.style.maxHeight = `${Math.max(40, aTop - 48)}px`;
 }
 
+// 橫拿的目標欄放不下時在欄裡捲動：.scrolly（內容比欄高）→ 底下顯示「往下捲還有」，捲到底（.at-end）就藏起來
+function updateGoalsScroll() {
+  const on = playEl.classList.contains('touch-land');
+  const over = on && goalsEl.scrollHeight > goalsEl.clientHeight + 1;
+  const end = over && goalsEl.scrollTop + goalsEl.clientHeight >= goalsEl.scrollHeight - 2;
+  if (goalsEl.classList.contains('scrolly') !== over) goalsEl.classList.toggle('scrolly', over);
+  if (goalsEl.classList.contains('at-end') !== end) goalsEl.classList.toggle('at-end', end);
+}
+
 // 觸控的時候：直拿或橫拿（看視窗的長寬）；不是觸控回傳 null
 const touchShape = () => (touchMode ? (window.innerWidth > window.innerHeight ? 'land' : 'port') : null);
 
@@ -1245,6 +1254,7 @@ function render(now) {
   // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
   labelLayer.update(isBusy(state) ? NO_LABELS : visibleLabels(p, showAllLabels), cssScale, screenSize);
   hud.update(state, p.floor);
+  updateGoalsScroll();
   eventLog.update(state, now);
 
   if ((!ui.toast || now >= ui.toast.until) && ui.toasts.length) {
@@ -1374,8 +1384,14 @@ if (DEBUG) {
   };
 }
 
-// 觸控裝置：一開始就是觸控模式；滑鼠為主的裝置第一次碰螢幕才切換（之後一直是觸控模式）
-if (window.matchMedia?.('(pointer: coarse)').matches) setTouchMode(true);
+// 觸控裝置：一開始就是觸控模式（標題畫面的操作說明也是觸控的說法）；滑鼠為主的裝置第一次碰螢幕才切換（之後一直是觸控模式）
+// pointer: coarse，或有觸控點而且主要的指標不是能懸停的滑鼠／觸控板（有觸控螢幕的筆電仍是鍵盤模式，碰螢幕才切換）
+function isTouchDevice() {
+  const mq = q => window.matchMedia?.(q).matches ?? false;
+  if (mq('(pointer: coarse)')) return true;
+  return (navigator.maxTouchPoints ?? 0) > 0 && !mq('(hover: hover) and (pointer: fine)');
+}
+if (isTouchDevice()) setTouchMode(true);
 window.addEventListener('touchstart', () => setTouchMode(true), { passive: true, once: true });
 setupSelect();
 setupTitle();
