@@ -395,3 +395,87 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
   animation: celebrate-up 1.8s ease-out forwards; }
 @keyframes celebrate-up { 0% { opacity: 0; transform: translate(-50%, -60%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -100%) scale(1.25); }
   30% { transform: translate(-50%, -100%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -100%); margin-top: -36px; } }
+
+/* ───────── 觸控（手機、平板）：body.touch 由 main.js 設定（pointer: coarse 或第一次觸控） ───────── */
+.touch-only { display: none; }
+body.touch .touch-only { display: inline; }
+body.touch .key-only, body.touch .key-hint { display: none; }
+/* 對話框的「關閉／返回」（Esc）：滑鼠、觸控都可以點 */
+.dlg-close { flex: none; font: inherit; font-size: 13px; font-weight: bold; color: inherit; background: transparent;
+  border: 2px solid currentColor; border-radius: 4px; padding: 0 8px; cursor: pointer; opacity: .8; align-self: center; }
+.dlg-close:hover { opacity: 1; }
+.dlg-close[hidden] { display: none; }
+.dpad[hidden], .btn-a[hidden] { display: none; }
+body.touch { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body.touch button { -webkit-tap-highlight-color: transparent; }
+/* 遊戲畫面：不捲動、不縮放、不選字、長按不跳選單；留出瀏海／圓角的安全區 */
+body.touch #play { padding: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
+  gap: 4px; height: 100dvh; bottom: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+body.touch .stage, body.touch .bar, body.touch #game, body.touch .dpad, body.touch .btn-a { touch-action: none; }
+body.touch .goals, body.touch .eventlog, body.touch .inbox, body.touch .dlg-choices, body.touch .dialog { touch-action: pan-y; }
+/* 上方列：小一點、少一點（回數、面談在目標裡已經有了） */
+body.touch .bar { gap: 4px 8px; font-size: 13px; }
+body.touch .floor { font-size: 17px; min-width: 1.8em; }
+body.touch .hud-clock { font-size: 18px; }
+body.touch .hud-slot, body.touch .hud-stat { font-size: 12px; padding: 1px 7px; }
+body.touch #hud-weekly, body.touch #hud-interviews, body.touch .hint, body.touch .hud-title .t-stars { display: none; }
+body.touch .hud-title { font-size: 12px; }
+body.touch #labels-btn, body.touch .help-btn { min-height: 40px; min-width: 44px; font-size: 13px; padding: 2px 10px; }
+body.touch .inbox-btn { min-height: 32px; min-width: 44px; font-size: 14px; }
+body.touch .log-head { min-height: 32px; font-size: 13px; }
+body.touch .goals.chip .goals-list { font-size: 11px; gap: 0 8px; }
+body.touch .notice.chip .notice-title::after { content: '（點 ✉ 查看）'; }
+body.touch .offfloor.clickable { padding: 6px 0; }
+/* 觸控方向鍵：十字形的像素按鍵，按下的方向變亮 */
+.dpad { position: absolute; left: 0; top: 0; width: 132px; height: 132px; z-index: 3; display: grid;
+  grid-template: 1fr 1fr 1fr / 1fr 1fr 1fr; -webkit-user-select: none; user-select: none; touch-action: none; }
+.dpad span { background: #4a4458; border: 3px solid #2a2530; box-shadow: inset 0 -4px 0 #383344; position: relative; }
+.dpad .dp-up { grid-area: 1 / 2; border-radius: 6px 6px 0 0; border-bottom: none; }
+.dpad .dp-left { grid-area: 2 / 1; border-radius: 6px 0 0 6px; border-right: none; }
+.dpad .dp-mid { grid-area: 2 / 2; border-left: none; border-right: none; box-shadow: none; }
+.dpad .dp-right { grid-area: 2 / 3; border-radius: 0 6px 6px 0; border-left: none; }
+.dpad .dp-down { grid-area: 3 / 2; border-radius: 0 0 6px 6px; border-top: none; }
+.dpad span:not(.dp-mid)::after { content: ''; position: absolute; left: 50%; top: 50%; width: 0; height: 0; border: 8px solid transparent; }
+.dpad span.dp-up::after { border-bottom-color: #f4efe6; transform: translate(-50%, -75%); }
+.dpad span.dp-down::after { border-top-color: #f4efe6; transform: translate(-50%, -25%); }
+.dpad span.dp-left::after { border-right-color: #f4efe6; transform: translate(-75%, -50%); }
+.dpad span.dp-right::after { border-left-color: #f4efe6; transform: translate(-25%, -50%); }
+.dpad[data-dir="up"] .dp-up, .dpad[data-dir="down"] .dp-down, .dpad[data-dir="left"] .dp-left, .dpad[data-dir="right"] .dp-right {
+  background: var(--accent); box-shadow: inset 0 3px 0 #c9607f; }
+.btn-a { position: absolute; left: 0; top: 0; width: 76px; height: 76px; z-index: 3; border-radius: 50%;
+  font: bold 28px/1 ui-monospace, Consolas, monospace; color: #fff8ec; background: #d6334f; border: 3px solid #4a1b26;
+  box-shadow: 0 5px 0 #4a1b26; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  -webkit-user-select: none; user-select: none; touch-action: none; cursor: pointer; padding: 0; }
+.btn-a small { font: bold 12px/1 "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+.btn-a.down { transform: translateY(4px); box-shadow: 0 1px 0 #4a1b26; background: #b82a43; }
+@media (min-width: 700px) and (min-height: 700px) { .dpad { width: 156px; height: 156px; } .btn-a { width: 92px; height: 92px; } }
+/* 觸控的對話框：貼在畫面最下面（可以捲動），選項至少 44px 高，好點 */
+body.touch .dialog { position: fixed; left: 50%; bottom: max(6px, env(safe-area-inset-bottom)); width: min(620px, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px); overflow-y: auto; z-index: 8; padding: 8px 12px 6px; }
+body.touch .dlg-choices { max-height: none; overflow: visible; }
+body.touch .dlg-choice { min-height: 44px; align-items: center; padding: 4px 8px; margin-bottom: 2px; border: 2px solid rgba(74, 52, 40, .25); }
+body.touch .dlg-close { min-height: 36px; min-width: 64px; font-size: 14px; }
+body.touch .dlg-help { font-size: 12px; }
+/* 橫向：左邊一欄（目標＋方向鍵）、右邊一欄（事件紀錄、通知、提示＋A），地圖在中間 */
+#play.touch-land .goals, #play.touch-land .eventlog, #play.touch-land .notice { overflow-y: auto; }
+#play.touch-land .goals { font-size: 11px; }
+#play.touch-land .goals .inbox { max-height: none; }
+#play.touch-land #toast { font-size: 13px; padding: 4px 8px; }
+#play.touch-port #toast, #play.touch-land #toast { overflow-y: auto; }
+#play.touch-port #toast { font-size: 13px; padding: 4px 10px; }
+/* 擋住畫面的頁面：手機上也要捲得動 */
+body.touch .panel { max-height: calc(100dvh - 24px); }
+body.touch #summary-next, body.touch #help-close, body.touch #badges-close { min-height: 48px; }
+/* 長的結算、說明：「繼續」「回到遊戲」黏在面板最下面，不用捲到底 */
+body.touch #summary-next, body.touch #help-close { position: sticky; bottom: 0; box-shadow: 0 -8px 12px #fff3d6, 0 22px 0 #fff3d6; }
+@media (max-width: 480px) {
+  main { padding: 16px 10px; }
+  .logo { font-size: 30px; letter-spacing: 1px; }
+  .logo-sub { font-size: 15px; letter-spacing: 5px; }
+  .title-btn { min-width: 150px; font-size: 18px; }
+  .mode-btn { min-width: 140px; font-size: 15px; }
+  .picks { grid-template-columns: 1fr; }
+  .changes { grid-template-columns: 1fr; }
+  .kpi strong { font-size: 17px; }
+  .panel { padding: 14px 14px; }
+}

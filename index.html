@@ -2,7 +2,11 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#2a2833">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="format-detection" content="telephone=no">
   <title>教室長生存模擬器</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css">
@@ -30,6 +34,7 @@
           <li><kbd>方向鍵</kbd>／<kbd>WASD</kbd> 走路，踩上樓梯換樓層</li>
           <li><kbd>空白鍵</kbd>／<kbd>E</kbd> 跟面前的東西或人互動（「！」的地方有事要處理）</li>
           <li><kbd>J</kbd> 事件紀錄・<kbd>M</kbd> 區管訊息・<kbd>L</kbd> 顯示標籤・<kbd>H</kbd> 遊戲中看完整說明</li>
+          <li><strong>手機／平板</strong>：點地圖走過去，點東西、人或「！」會走到旁邊自動互動；也可以用左下的方向鍵（按住一直走）和右下的 <kbd>A</kbd>。</li>
           <li>撐過 20 個工作天（4 週）：達成每週目標、留住學生、招生，最後看評等。</li>
           <li>週二、週四 19:00 要倒垃圾：收 2F 廁所和 1F 的垃圾桶，19:30 前拿到門口。</li>
           <li>家長的客訴沒處理好會被區管記點，一週記滿 3 點要被約談；滿意度太低的學生晚上可能就不續報了。</li>
@@ -69,7 +74,7 @@
         <span class="spacer"></span>
         <div id="bar-chips" class="bar-chips"></div>
         <span class="hint">空白鍵 互動・H 說明</span>
-        <button id="labels-btn" type="button" aria-pressed="false" title="方向鍵／WASD 移動・空白鍵／E 互動">顯示標籤（L）</button>
+        <button id="labels-btn" type="button" aria-pressed="false" title="顯示所有物件的標籤（L）">顯示標籤<span class="key-hint">（L）</span></button>
         <button id="help-btn" class="help-btn" type="button" title="操作說明（H）" aria-label="操作說明（H）">？</button>
       </div>
       <div class="stage">
@@ -78,12 +83,15 @@
           <div id="labels" aria-hidden="true"></div>
           <div id="floaters" aria-hidden="true"></div>
           <div id="dialog" class="dialog" role="dialog" aria-live="polite" hidden>
-            <div class="dlg-head"><span class="dlg-title"></span><span class="dlg-timer"></span></div>
+            <div class="dlg-head"><span class="dlg-title"></span><span class="dlg-timer"></span><button class="dlg-close" type="button" title="Esc" hidden></button></div>
             <p class="dlg-text"></p>
             <ol class="dlg-choices"></ol>
-            <div class="dlg-help">↑↓ 選擇・空白鍵／Enter 確定・1–9 直接選・Esc 離開</div>
+            <div class="dlg-help"><span class="key-only">↑↓ 選擇・空白鍵／Enter 確定・1–9 直接選・Esc 離開</span><span class="touch-only">點選項就會選；不想處理就點右上的「關閉」</span></div>
           </div>
         </div>
+        <!-- 觸控：方向鍵（按住一直走）與 A（互動）。只在觸控裝置顯示，位置由 main.js layout 決定（不蓋住地圖） -->
+        <div id="dpad" class="dpad" hidden aria-hidden="true"><span class="dp-up"></span><span class="dp-left"></span><span class="dp-mid"></span><span class="dp-right"></span><span class="dp-down"></span></div>
+        <button id="btn-a" class="btn-a" type="button" hidden aria-label="互動（空白鍵）">A<small>互動</small></button>
         <!-- 提示：不蓋住地圖。側欄模式在地圖右邊一欄的下方；小標籤模式在地圖下面（main.js layout） -->
         <div id="toast" role="status" hidden></div>
         <div id="notice" class="notice" role="status" hidden><strong class="notice-title"></strong><p class="notice-text"></p></div>
@@ -104,7 +112,7 @@
         <div class="panel">
           <h2 id="summary-title">今日結算</h2>
           <div id="summary-body"></div>
-          <button id="summary-next" type="button">繼續（空白鍵）</button>
+          <button id="summary-next" type="button">繼續<span class="key-hint">（空白鍵）</span></button>
         </div>
       </div>
       <div id="help" class="modal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
@@ -116,6 +124,14 @@
             <li><kbd>空白鍵</kbd>／<kbd>E</kbd>／<kbd>Enter</kbd> 跟面前的東西或人互動</li>
             <li>對話框：<kbd>↑</kbd><kbd>↓</kbd> 選擇、<kbd>空白鍵</kbd> 確定、<kbd>1</kbd>–<kbd>9</kbd> 直接選、<kbd>Esc</kbd>／<kbd>Backspace</kbd> 離開。<strong>對話框開著時時間暫停</strong>，可以慢慢看；選項寫的分鐘數和走路時間照算（這個說明要先離開對話框才能開）。</li>
             <li><kbd>J</kbd> 事件紀錄・<kbd>M</kbd> 區管訊息・<kbd>L</kbd> 顯示標籤・<kbd>H</kbd> 這個說明</li>
+          </ul>
+          <h3>觸控（手機、平板）</h3>
+          <ul>
+            <li><strong>點地圖</strong>：走到那一格（照一般的速度一步一步走，踩上樓梯一樣換樓層；目的地有白色的框）。再點別的地方就改走那裡。</li>
+            <li><strong>點東西、人或「！」</strong>：走到旁邊、面對它、自動互動（金色的框）。點自己 = 跟面前的東西互動。</li>
+            <li>左下的<strong>方向鍵</strong>：按住一直走（跟按住方向鍵一樣，手指可以滑到別的方向）；右下的 <kbd>A</kbd> = 空白鍵（互動）。</li>
+            <li>對話框：<strong>點選項</strong>就會選；右上的「關閉」／「返回」= <kbd>Esc</kbd>。</li>
+            <li>「事件」= <kbd>J</kbd>、✉ = <kbd>M</kbd>、「顯示標籤」= <kbd>L</kbd>、「？」= <kbd>H</kbd>。手機橫拿地圖比較大。</li>
           </ul>
           <h3>目標</h3>
           <ul>
@@ -156,7 +172,7 @@
           </ul>
           <h3 id="help-badges-title">成就</h3>
           <div id="help-badges"></div>
-          <button id="help-close" type="button">回到遊戲（H／Esc）</button>
+          <button id="help-close" type="button">回到遊戲<span class="key-hint">（H／Esc）</span></button>
         </div>
       </div>
       <div id="final" class="modal" role="dialog" aria-modal="true" aria-labelledby="final-title" hidden>
@@ -177,7 +193,7 @@
       <h2 id="badges-title">成就</h2>
       <p id="badges-sub" class="muted"></p>
       <div id="badges-body"></div>
-      <button id="badges-close" type="button">關閉（Esc）</button>
+      <button id="badges-close" type="button">關閉<span class="key-hint">（Esc）</span></button>
     </div>
   </div>
   <div id="confirm" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>

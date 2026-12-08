@@ -37,6 +37,10 @@ import { badgeGrid, WITHDRAW_REASONS } from './render/hud.js';
 import { badgeIcon } from './render/icons.js';
 import { createCelebrations } from './render/celebrate.js';
 import { BADGES } from './data/achievements.js';
+import { tapToTile, classifyTap, resolveGoal, planRoute, nextDir, markerTile } from './core/tapRoute.js';
+import { markerAnchor } from './render/eventMarkers.js';
+import { createTouchControls } from './render/touchControls.js';
+import { drawTapMarker } from './render/tapMarker.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -94,6 +98,7 @@ let manager = null; // 角色資料（含像素圖），不存進狀態
 const ui = {
   anim: null, toast: null, toasts: [], tips: [], stairLock: null, modal: null, lastNow: null,
   dialog: null, // { type: 'event', instId } | { type: 'phone' } | { type: 'students' }
+  route: null, // 點地圖走路：{ goal, interact, marker }（core/tapRoute.js）
   debugQueue: [...DEBUG_EVENTS],
   speed: SPEED, // 除錯時可以用 __game.setSpeed 改
   inboxNotified: 0, // 已經跳過通知的訊息數
@@ -120,7 +125,7 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
   continueDay();
 });
-const dialog = createDialog(document.getElementById('dialog'), { onPick: i => pickChoice(i) });
+const dialog = createDialog(document.getElementById('dialog'), { onPick: i => pickChoice(i), onClose: () => dialogBack() });
 const eventLog = createEventLog(document.getElementById('eventlog'));
 input.setCapture(e => dialogKey(e));
 window.addEventListener('keydown', e => {
@@ -134,13 +139,107 @@ function toggleInbox() {
   dismissNotice();
   layout();
 }
+// ───────── 觸控模式（手機、平板）─────────
+// pointer: coarse（主要的指標是手指），或第一次碰到螢幕：顯示畫面上的方向鍵和 A、版面改成觸控用的（layout）、提示文字改成「點」
+let touchMode = false;
+const dpadEl = document.getElementById('dpad');
+const aBtnEl = document.getElementById('btn-a');
+function setTouchMode(v) {
+  if (touchMode === v) return;
+  touchMode = v;
+  document.body.classList.toggle('touch', v);
+  hud.touch = v;
+  hud.reset();
+  layout();
+}
+// 按鍵說明的文字：觸控時換成「點」
+const keyText = (keys, touch) => (touchMode ? touch : keys);
+const touchControls = createTouchControls({
+  dpad: dpadEl, a: aBtnEl,
+  onDir: d => {
+    // 對話框、擋住畫面的頁面開著時不收（跟鍵盤一樣：對話框開著時方向鍵不走路）
+    if (d && (!state || ui.modal || dialog.open)) return;
+    input.setVirtualDir(d);
+  },
+  onA: () => {
+    if (!state) return;
+    if (dialog.open) dialog.confirm();
+    else doInteract();
+  },
+});
+
+// ───────── 點地圖：走過去（物件、人、「！」：走到旁邊自動互動）─────────
+canvas.addEventListener('pointerdown', e => {
+  if (!state || ui.modal || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  e.preventDefault();
+  if (dialog.open) return; // 對話框開著：用對話框（關閉後再點）
+  const r = canvas.getBoundingClientRect();
+  const tap = tapToTile(e.clientX, e.clientY, { left: r.left, top: r.top, cssScale: r.width / LOGICAL_W, tilePx: TILE_PX, offsetY: TOP_MARGIN });
+  const goal = classifyTap(state, state.player.floor, tap, { markerAnchor, tilePx: TILE_PX });
+  if (!goal) return;
+  if (goal.kind === 'self') {
+    ui.route = null;
+    doInteract();
+    return;
+  }
+  startRoute(goal);
+});
+canvas.addEventListener('contextmenu', e => { if (touchMode) e.preventDefault(); });
+// 幽靈點擊：手指按下（pointerdown）時打開的對話框，會在放開時收到瀏覽器補發的 click，
+// 等於替玩家選了手指底下的選項。click 的目標不在剛剛按下的元素裡面 → 吞掉。
+let downTarget = null;
+let downAt = 0;
+window.addEventListener('pointerdown', e => { downTarget = e.target; downAt = performance.now(); }, true);
+window.addEventListener('click', e => {
+  if (!downTarget || performance.now() - downAt > 1000) return;
+  if (downTarget instanceof Node && e.target instanceof Node && !downTarget.contains(e.target)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+}, true);
+
+function startRoute(goal) {
+  if (isBusy(state)) {
+    toast(`${state.player.busyLabel ?? '處理中'}……`, 1200, { now: true });
+    return;
+  }
+  if (!planRoute(state.player, resolveGoal(state, goal))) {
+    ui.route = null;
+    toast('走不到那裡', 1200, { now: true });
+    return;
+  }
+  closeDropdowns();
+  ui.route = { goal, interact: goal.kind !== 'walk', marker: markerTile(state, goal) };
+}
+
+// 路線的下一步（updatePlayer 在可以走的時候呼叫）：每一步重新規劃（人會走動、事件會換地點）；
+// 到了 → 面向目標、自動互動，回傳 null。走不到了 → 停下來。
+function routeStep() {
+  const r = ui.route;
+  const spec = resolveGoal(state, r.goal);
+  const plan = spec && planRoute(state.player, spec);
+  if (!plan) {
+    ui.route = null;
+    if (spec) toast('走不到那裡', 1200);
+    return null;
+  }
+  if (r.goal.kind !== 'walk') r.marker = markerTile(state, r.goal) ?? r.marker; // 跟著走動的人
+  if (plan.arrived) {
+    ui.route = null;
+    if (plan.face && plan.face !== state.player.facing) state.player = { ...state.player, facing: plan.face };
+    if (r.interact) doInteract();
+    return null;
+  }
+  return nextDir(state.player, plan);
+}
+
 // ───────── 操作說明（H 或上方列的「？」）：暫停中的說明視窗 ─────────
 const helpEl = document.getElementById('help');
 // 對話框開著時不能開（兩個視窗疊在一起按鍵會混亂；對話框本身已經會暫停時間）。忙碌中（頭上的進度條）可以開：整個遊戲一起停，沒有可以偷看的選項。
 function openHelp() {
   if (!state || ui.modal) return;
   if (dialog.open) {
-    toast('先關掉對話框（Esc），再按 H 看說明。', 1800, { now: true });
+    toast(keyText('先關掉對話框（Esc），再按 H 看說明。', '先關掉對話框（右上的「關閉」），再點「？」看說明。'), 1800, { now: true });
     return;
   }
   ui.modal = 'help';
@@ -172,22 +271,28 @@ document.getElementById('help-btn').addEventListener('click', openHelp);
 document.getElementById('help-close').addEventListener('click', closeHelp);
 
 // ───────── 第一天的教學提示（toast，不擋畫面、不暫停）─────────
+// touch：觸控模式的說法（點地圖、方向鍵、A）
 const TUTORIAL = [
-  { minute: hm(14, 0), text: '歡迎！方向鍵／WASD 走路，面對東西按空白鍵互動。按 H（或右上的「？」）看完整說明。' },
-  { minute: hm(14, 6), text: '右邊是本週目標：面談家長、倒垃圾、回數或在籍。M 打開區管的訊息。' },
-  { minute: hm(14, 15), text: '走到 1F 電話旁按空白鍵，可以主動約家長面談（約在 14:00–16:30）。每週要面談 4–5 位。' },
+  { minute: hm(14, 0), text: '歡迎！方向鍵／WASD 走路，面對東西按空白鍵互動。按 H（或右上的「？」）看完整說明。',
+    touch: '歡迎！點地圖就會走過去，點東西或人會走到旁邊自動互動（也可以用方向鍵和 A）。點「？」看完整說明。' },
+  { minute: hm(14, 6), text: '右邊是本週目標：面談家長、倒垃圾、回數或在籍。M 打開區管的訊息。',
+    touch: '本週目標：面談家長、倒垃圾、回數或在籍。點 ✉ 打開區管的訊息。' },
+  { minute: hm(14, 15), text: '走到 1F 電話旁按空白鍵，可以主動約家長面談（約在 14:00–16:30）。每週要面談 4–5 位。',
+    touch: '點 1F 的電話，可以主動約家長面談（約在 14:00–16:30）。每週要面談 4–5 位。' },
   { minute: hm(15, 30), text: '週二、週四 19:00 記得倒垃圾：2F 廁所和 1F 的垃圾桶，19:30 前拿到門口。' },
   { minute: hm(16, 20), text: '16:30 學生開始上課。地圖上的「！」是要處理的事，旁邊的圈圈是剩下的時間。' },
-  { minute: hm(17, 30), text: '對話框開著時時間會暫停，可以慢慢看完再選；走路和選項花的時間照算。J 可以看事件紀錄。' },
+  { minute: hm(17, 30), text: '對話框開著時時間會暫停，可以慢慢看完再選；走路和選項花的時間照算。J 可以看事件紀錄。',
+    touch: '對話框開著時時間會暫停，可以慢慢看完再選；走路和選項花的時間照算。點「事件」可以看事件紀錄。' },
 ];
 const TUTORIAL_FIRST_EVENT = '「！」出現了：走到旁邊（面對它）按空白鍵處理。在另一層樓的事看上方的提示。';
+const TUTORIAL_FIRST_EVENT_TOUCH = '「！」出現了：點它就會走過去處理。在另一層樓的事看上方的提示。';
 function tutorialTick() {
   if (!state || state.clock.day !== 1 || ui.modal || state.today?.closed || !modeOf(state).tutorial) return;
   ui.tutorialShown ??= new Set();
   for (const [i, t] of TUTORIAL.entries()) {
     if (state.clock.minute >= t.minute && !ui.tutorialShown.has(i)) {
       ui.tutorialShown.add(i);
-      if (state.clock.minute < t.minute + 30) toast(`💡 ${t.text}`, 5200, { tip: true });
+      if (state.clock.minute < t.minute + 30) toast(`💡 ${touchMode && t.touch ? t.touch : t.text}`, 5200, { tip: true });
     }
   }
 }
@@ -224,7 +329,7 @@ function updateNotice(now) {
   }
   ui.notice = { until: now + 9000 };
   noticeEl.querySelector('.notice-title').textContent = `${m.from}：${m.title}`;
-  noticeEl.querySelector('.notice-text').textContent = `${m.text}\n（按 M 打開訊息匣）`;
+  noticeEl.querySelector('.notice-text').textContent = `${m.text}\n${keyText('（按 M 打開訊息匣）', '（點 ✉ 打開訊息匣）')}`;
   noticeEl.hidden = false;
 }
 
@@ -242,7 +347,7 @@ function setCompact(v) {
   for (const el of [goalsEl, noticeEl, logEl]) {
     el.classList.toggle('chip', v);
     el.classList.remove('overlay');
-    for (const k of ['left', 'top', 'bottom', 'width', 'maxWidth']) el.style[k] = '';
+    for (const k of ['left', 'top', 'bottom', 'width', 'maxWidth', 'maxHeight']) el.style[k] = '';
   }
   if (v) closeDropdowns();
 }
@@ -252,9 +357,99 @@ function closeDropdowns() {
   if (state && hud.inboxOpen) hud.toggleInbox(state, false);
 }
 
+// 地圖（畫布）的解析度、大小、位置（computeLayout 的結果；left／top 相對於舞台）
+function applyMapRect(r) {
+  pixelScale = r.pixelScale;
+  cssScale = r.cssScale;
+  if (screenSize.w !== r.cssW || screenSize.h !== r.cssH) screenSize = { w: r.cssW, h: r.cssH };
+  if (canvas.width !== r.canvasW) canvas.width = r.canvasW;
+  if (canvas.height !== r.canvasH) canvas.height = r.canvasH;
+  canvas.style.width = `${r.cssW}px`;
+  canvas.style.height = `${r.cssH}px`;
+  screenEl.style.width = `${r.cssW}px`;
+  screenEl.style.height = `${r.cssH}px`;
+  screenEl.style.left = `${r.left}px`;
+  screenEl.style.top = `${r.top}px`;
+}
+const place = (el, x, y) => { el.style.left = `${x}px`; el.style.top = `${y}px`; };
+
+// 觸控的版面：方向鍵、A、目標、通知、事件紀錄、提示都在地圖外面（不蓋住地圖）。
+// - 直拿（port）：上方列（小標籤）→ 地圖（靠上、盡量寬）→ 提示 → 最下面一排：左方向鍵、右 A
+// - 橫拿（land）：左邊一欄（目標、下面方向鍵）、中間地圖（盡量高）、右邊一欄（事件紀錄／通知、提示、下面 A）
+// 整數倍放大太小的話（手機）用 CSS 拉大（computeLayout 的 fractional）。
+const TOUCH_TOAST_STRIP = 72;
+function layoutTouch(shape) {
+  const box = stageEl.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const D = dpadEl.offsetWidth || 132;
+  const A = aBtnEl.offsetWidth || 76;
+  const common = { dpr, logicalW: LOGICAL_W, logicalH: LOGICAL_H, fractional: true };
+  if (shape === 'port') {
+    setCompact(true);
+    const ctrlH = Math.max(D, A) + 4;
+    const r = computeLayout({ ...common, boxW: box.width, boxH: Math.max(0, box.height - ctrlH - TOUCH_TOAST_STRIP), boxLeft: box.left, boxTop: box.top, valign: 'top' });
+    applyMapRect(r);
+    toastEl.classList.add('strip');
+    toastEl.classList.remove('side');
+    toastEl.style.left = `${r.left + r.cssW / 2}px`;
+    toastEl.style.top = `${r.top + r.cssH + 6}px`;
+    toastEl.style.bottom = '';
+    toastEl.style.maxWidth = `${Math.max(200, box.width - 8)}px`;
+    toastEl.style.maxHeight = `${TOUCH_TOAST_STRIP - 8}px`;
+    place(dpadEl, 6, box.height - D);
+    place(aBtnEl, box.width - A - 12, box.height - A - Math.max(0, (D - A) / 2));
+    return;
+  }
+  setCompact(false);
+  const col = D + 12; // 兩邊至少留一個方向鍵的寬度
+  const r0 = computeLayout({ ...common, boxW: Math.max(0, box.width - 2 * col), boxH: box.height, boxLeft: box.left + col, boxTop: box.top });
+  const r = { ...r0, left: r0.left + col };
+  applyMapRect(r);
+  const leftW = Math.floor(r.left - 8);
+  const rightX = Math.ceil(r.left + r.cssW + 8);
+  const rightW = Math.floor(box.width - rightX);
+  // 左：目標（太長就在欄裡捲動）＋方向鍵
+  goalsEl.style.left = '0px';
+  goalsEl.style.top = '0px';
+  goalsEl.style.width = `${leftW}px`;
+  goalsEl.style.maxHeight = `${Math.max(60, box.height - D - 10)}px`;
+  place(dpadEl, Math.max(0, (leftW - D) / 2), box.height - D);
+  // 右：通知（暫時蓋住事件紀錄）、事件紀錄、提示（A 的上面）、A
+  const aTop = box.height - A - 6;
+  place(aBtnEl, rightX + Math.max(0, (rightW - A) / 2), aTop);
+  noticeEl.style.left = `${rightX}px`;
+  noticeEl.style.top = '0px';
+  noticeEl.style.maxWidth = `${rightW}px`;
+  noticeEl.style.maxHeight = `${Math.max(60, aTop - 8)}px`;
+  logEl.style.left = `${rightX}px`;
+  logEl.style.top = '0px';
+  logEl.style.width = `${rightW}px`;
+  logEl.style.maxHeight = `${Math.max(60, aTop - 8)}px`;
+  toastEl.classList.add('side');
+  toastEl.classList.remove('strip');
+  toastEl.style.left = `${rightX}px`;
+  toastEl.style.top = 'auto';
+  toastEl.style.bottom = `${box.height - aTop + 8}px`;
+  toastEl.style.maxWidth = `${rightW}px`;
+  toastEl.style.maxHeight = `${Math.max(40, aTop - 48)}px`;
+}
+
+// 觸控的時候：直拿或橫拿（看視窗的長寬）；不是觸控回傳 null
+const touchShape = () => (touchMode ? (window.innerWidth > window.innerHeight ? 'land' : 'port') : null);
+
 // 以裝置像素計算最大整數倍；畫布本身就用這個解析度，位置也對齊裝置像素，像素永遠銳利
 function layout(depth = 0) {
   if (!state) return;
+  const shape = touchShape();
+  playEl.classList.toggle('touch-land', shape === 'land');
+  playEl.classList.toggle('touch-port', shape === 'port');
+  dpadEl.hidden = !shape;
+  aBtnEl.hidden = !shape;
+  if (shape) {
+    layoutTouch(shape);
+    return;
+  }
+  toastEl.style.maxHeight = '';
   const box = stageEl.getBoundingClientRect();
   // 要不要用小標籤：用「沒有小標籤那一列」時的舞台高度來判斷，切換後才不會來回跳
   let extra = 0;
@@ -280,17 +475,7 @@ function layout(depth = 0) {
   let r = at(box.height);
   // 小標籤模式：地圖靠上，下面至少留 TOAST_STRIP 給提示（提示不能蓋住地圖）；不夠就把地圖縮一級
   if (compact && box.height - r.cssH < TOAST_STRIP) r = at(Math.max(0, box.height - TOAST_STRIP));
-  pixelScale = r.pixelScale;
-  cssScale = r.cssScale;
-  if (screenSize.w !== r.cssW || screenSize.h !== r.cssH) screenSize = { w: r.cssW, h: r.cssH };
-  if (canvas.width !== r.canvasW) canvas.width = r.canvasW;
-  if (canvas.height !== r.canvasH) canvas.height = r.canvasH;
-  canvas.style.width = `${r.cssW}px`;
-  canvas.style.height = `${r.cssH}px`;
-  screenEl.style.width = `${r.cssW}px`;
-  screenEl.style.height = `${r.cssH}px`;
-  screenEl.style.left = `${r.left}px`;
-  screenEl.style.top = `${r.top}px`;
+  applyMapRect(r);
   toastEl.classList.toggle('strip', compact);
   toastEl.classList.toggle('side', !compact);
   if (compact) {
@@ -516,7 +701,7 @@ function beginPlay(s) {
   selectEl.hidden = true;
   playEl.hidden = false;
   hud.reset();
-  Object.assign(ui, { anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
+  Object.assign(ui, { route: null, anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
   // Phase G：讀檔前就有的成就、休會不用再提示（成就還是補存一次）
   ui.badgesSeen = state.badges?.length ?? 0;
   recordBadges(badgeStore, (state.badges ?? []).map(b => b.id), state.mode);
@@ -568,6 +753,7 @@ function continueDay() {
   openBlockingScreen();
   if (ui.modal) return;
   ui.anim = null;
+  ui.route = null;
   ui.stairLock = null;
   ui.toast = null;
   ui.toasts.length = 0;
@@ -584,7 +770,9 @@ document.getElementById('summary-next').addEventListener('click', e => {
   continueDay();
 });
 
-input.onInteract(() => {
+input.onInteract(() => doInteract());
+// 互動（空白鍵／E／Enter、觸控的 A、點地圖走到目標之後）
+function doInteract() {
   if (!state) return;
   if (ui.modal === 'summary') {
     continueDay();
@@ -616,7 +804,7 @@ input.onInteract(() => {
     return;
   }
   toast(t ? `${t.name}（${t.floor}F）` : '這裡沒有東西', 1500);
-});
+}
 
 // ───────── 提示（排隊顯示） ─────────
 // 一般提示排隊（最多 4 個，滿了丟掉最舊的，不會蓋掉正在顯示的）。
@@ -666,6 +854,7 @@ function showEventDialog(inst) {
     text: stepText(state, inst),
     timer: timerText(inst),
     choices: availableChoices(state, inst).map(c => ({ text: c.text, meta: choiceMeta(c), index: c.index })),
+    closeText: '關閉',
   });
 }
 
@@ -683,6 +872,7 @@ function openPhoneMenu() {
       { text: '約家長面談（學生清單）', action: 'students' },
       { text: '放下話筒', action: 'close' },
     ],
+    closeText: '關閉',
   });
 }
 
@@ -696,6 +886,7 @@ function openStudentList() {
       ...list.map(st => ({ text: st.name, meta: `滿意度 ${st.satisfaction}%${st.meetingPending ? '・需要面談' : ''}`, studentId: st.id })),
       { text: '返回' },
     ],
+    closeText: '返回',
   });
 }
 
@@ -814,12 +1005,16 @@ function dialogKey(e) {
   else if (c === 'ArrowLeft' || c === 'ArrowRight' || c === 'KeyA' || c === 'KeyD') { /* 吃掉，不移動 */ }
   else if (c === 'Space' || c === 'Enter' || c === 'KeyE') { if (!e.repeat) dialog.confirm(); }
   else if (/^(Digit|Numpad)[1-9]$/.test(c)) dialog.pick(Number(c.at(-1)) - 1);
-  else if (c === 'Escape' || c === 'Backspace') {
-    if (ui.dialog?.type === 'rant') pickRant(1); // 想走 = 找藉口溜走
-    else if (ui.dialog?.type === 'students') openPhoneMenu();
-    else closeDialog();
-  } else return false;
+  else if (c === 'Escape' || c === 'Backspace') dialogBack();
+  else return false;
   return true;
+}
+
+// Esc／Backspace、對話框右上的「關閉／返回」
+function dialogBack() {
+  if (ui.dialog?.type === 'rant') pickRant(1); // 想走 = 找藉口溜走
+  else if (ui.dialog?.type === 'students') openPhoneMenu();
+  else closeDialog();
 }
 
 // 每一格：實例不見了、地點對不上了（例如家長走去面談桌、教室長被移走）→ 關掉；否則更新倒數
@@ -868,7 +1063,7 @@ function handleEvents(events) {
     } else if (e.type === 'eventSpawned' && e.kind === 'event' && state.clock.day === 1 && !ui.tutorialFirstEvent) {
       ui.tutorialFirstEvent = true;
       toast(`！ ${e.title}`, 2000);
-      toast(`💡 ${TUTORIAL_FIRST_EVENT}`, 5200, { tip: true });
+      toast(`💡 ${touchMode ? TUTORIAL_FIRST_EVENT_TOUCH : TUTORIAL_FIRST_EVENT}`, 5200, { tip: true });
     } else if (e.type === 'eventSpawned' && e.kind === 'event') {
       toast(`！ ${e.title}`, 2000);
     } else if (e.type === 'enrolled') {
@@ -914,21 +1109,28 @@ function handleEvents(events) {
 
 function updatePlayer(now) {
   if (ui.anim && now >= ui.anim.end) ui.anim = null;
+  if (ui.modal) ui.route = null;
   if (ui.anim || ui.modal) return;
   if (dialog.open || isBusy(state)) {
     input.consumePressed(); // 忙的時候按的方向鍵不要留到之後
+    ui.route = null; // 點地圖走路：對話框打開、開始忙 → 停下來
     return;
   }
   const pressed = input.consumePressed();
-  const pick = pickMoveDir({ held: input.currentDir(), pressed, stairLock: ui.stairLock });
+  const held = input.currentDir();
+  if (held || pressed) ui.route = null; // 方向鍵（鍵盤、觸控）接手
+  const pick = pickMoveDir({ held, pressed, stairLock: ui.stairLock });
   ui.stairLock = pick.stairLock;
-  const dir = pick.dir;
+  let dir = pick.dir;
+  const routed = !dir && !!ui.route;
+  if (routed) dir = routeStep();
   if (!dir) return;
   const before = state.player;
   const after = tryMove(before, dir);
   state.player = after;
   const sameFloorMove = after.floor === before.floor && (after.x !== before.x || after.y !== before.y);
   const floorChanged = after.floor !== before.floor;
+  if (routed && !sameFloorMove && !floorChanged) ui.route = null; // 撞牆（不應該發生）：別一直原地轉
   if (floorChanged) {
     ui.stairLock = dir;
     floaters.clear();
@@ -1037,6 +1239,7 @@ function render(now) {
     drawDarkness(ctx, c.x, c.y, now, seated.map(s => ({ x: s.npc.x * TILE_PX + 8, y: s.npc.y * TILE_PX - 2 })));
   }
   drawEventMarkers(ctx, state, p.floor, now);
+  if (ui.route?.marker?.floor === p.floor) drawTapMarker(ctx, ui.route.marker, now, { interact: ui.route.interact, tilePx: TILE_PX });
   celebrations.draw(ctx, p.floor, now);
 
   // 忙的時候不顯示面對物件的標籤（會蓋住頭上的進度條）
@@ -1071,7 +1274,10 @@ function frame(now) {
 }
 
 // 從背景回來時不要把隱藏期間的時間算進去
-document.addEventListener('visibilitychange', () => { ui.lastNow = null; });
+document.addEventListener('visibilitychange', () => {
+  ui.lastNow = null;
+  touchControls.release(); // 切到背景時手指還按著方向鍵：放開
+});
 
 // 除錯：?debug=1 時可以從主控台讀遊戲狀態（window.__game.state）
 const waitingForVisitorDbg = inst => waitingForVisitor(state, inst);
@@ -1085,7 +1291,10 @@ if (DEBUG) {
     continueDay: () => continueDay(),
     finish: (kind = 'graded', reason = null) => { finishGame(state, kind, reason); evaluateBadges(state); openBlockingScreen(); return state.ending; },
     withdraw: n => { for (const st of state.students.filter(x => x.status === 'enrolled').slice(0, n)) withdraw(state, st); },
-    teleport: (floor, x, y, facing = 'down') => { state.player = { ...state.player, floor, x, y, facing }; ui.anim = null; },
+    teleport: (floor, x, y, facing = 'down') => { state.player = { ...state.player, floor, x, y, facing }; ui.anim = null; ui.route = null; },
+    // 觸控驗證用：目前的路線、版面（地圖在畫面上的位置與每個邏輯像素的 CSS 大小）
+    route: () => (ui.route ? { goal: ui.route.goal, marker: ui.route.marker } : null),
+    view: () => { const r = canvas.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height, cssScale: r.width / LOGICAL_W, tilePx: TILE_PX, offsetY: TOP_MARGIN, touch: touchMode }; },
     // Phase E 驗證用
     mission: id => beginMission(state, id)?.id ?? null,
     managerToday: () => {
@@ -1165,6 +1374,9 @@ if (DEBUG) {
   };
 }
 
+// 觸控裝置：一開始就是觸控模式；滑鼠為主的裝置第一次碰螢幕才切換（之後一直是觸控模式）
+if (window.matchMedia?.('(pointer: coarse)').matches) setTouchMode(true);
+window.addEventListener('touchstart', () => setTouchMode(true), { passive: true, once: true });
 setupSelect();
 setupTitle();
 showTitle();
