@@ -32,7 +32,7 @@ import { rantPrompt, answerRant, presentRant, startManagerDay, planManagerVisit,
 import { npcDrawPos } from './core/npc.js';
 import { RANT_CHOICES, EXCUSES } from './data/manager.js';
 import { modeOf, modeLabel, oddsText, strikeState, addStrike as addStrikeDbg } from './core/challenge.js';
-import { loadAchievements, recordBadges, savePreferredMode, badgeById, BADGE_IDS } from './core/achievements.js';
+import { loadAchievements, recordBadges, savePreferredMode, badgeById, BADGE_IDS, evaluateBadges } from './core/achievements.js';
 import { badgeGrid, WITHDRAW_REASONS } from './render/hud.js';
 import { badgeIcon } from './render/icons.js';
 import { createCelebrations } from './render/celebrate.js';
@@ -1079,7 +1079,7 @@ if (DEBUG) {
     interact: () => { const i = eventAt(state, state.player); if (i) openEventDialog(i); return i?.id ?? null; },
     // Phase D 驗證用
     continueDay: () => continueDay(),
-    finish: (kind = 'graded', reason = null) => { finishGame(state, kind, reason); openBlockingScreen(); return state.ending; },
+    finish: (kind = 'graded', reason = null) => { finishGame(state, kind, reason); evaluateBadges(state); openBlockingScreen(); return state.ending; },
     withdraw: n => { for (const st of state.students.filter(x => x.status === 'enrolled').slice(0, n)) withdraw(state, st); },
     teleport: (floor, x, y, facing = 'down') => { state.player = { ...state.player, floor, x, y, facing }; ui.anim = null; },
     // Phase E 驗證用
