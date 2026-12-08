@@ -1,10 +1,14 @@
 // 事件對話框（舞台下方、像素風框線）。只負責顯示與滑鼠；鍵盤由 main.js 透過 input.setCapture 轉進來。
-// model：{ key, title, text, choices: [{ text, meta?, disabled? }], timer?, kind? }
-export function createDialog(root, { onPick } = {}) {
+// model：{ key, title, text, choices: [{ text, meta?, disabled? }], timer?, kind?, closeText? }
+// closeText：右上角「關閉／返回」按鈕的字（觸控沒有 Esc）；沒有就不顯示（例如經理碎碎念）。按了呼叫 onClose。
+export function createDialog(root, { onPick, onClose } = {}) {
   const title = root.querySelector('.dlg-title');
   const timer = root.querySelector('.dlg-timer');
   const text = root.querySelector('.dlg-text');
   const list = root.querySelector('.dlg-choices');
+  const closeBtn = root.querySelector('.dlg-close');
+  closeBtn?.addEventListener('mousedown', e => e.preventDefault()); // 不要搶走焦點
+  closeBtn?.addEventListener('click', () => { if (model) onClose?.(model); });
   let model = null;
   let selected = 0;
   let lastKey = null;
@@ -63,6 +67,10 @@ export function createDialog(root, { onPick } = {}) {
       title.textContent = m.title;
       text.textContent = m.text;
       timer.textContent = m.timer ?? '';
+      if (closeBtn) {
+        closeBtn.hidden = !m.closeText;
+        closeBtn.textContent = m.closeText ? `✕ ${m.closeText}` : '';
+      }
       renderChoices();
       root.hidden = false;
     },

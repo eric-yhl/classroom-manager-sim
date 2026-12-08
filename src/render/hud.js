@@ -132,6 +132,7 @@ export function createHud(doc = document) {
     title: $('hud-title'),
   };
   let last = {};
+  let touch = false; // 觸控模式：上方列的字短一點、「按 E」改成「點這裡」
   const set = (k, v) => {
     if (last[k] === v) return;
     last[k] = v;
@@ -224,11 +225,13 @@ export function createHud(doc = document) {
   return {
     // 新遊戲／讀檔：清掉快取的文字
     reset() { last = {}; },
+    get touch() { return touch; },
+    set touch(v) { touch = !!v; },
 
     update(state, floor) {
       const i = clockInfo(state.clock);
       set('floor', `${floor}F`);
-      set('day', `第${i.day}天（第${i.week}週・星期${i.weekday}）`);
+      set('day', touch ? `第${i.day}天・週${i.weekday}` : `第${i.day}天（第${i.week}週・星期${i.weekday}）`);
       set('clock', formatTime(state.clock.minute));
       const s = slotText(state.clock.minute);
       set('slot', s.text);
@@ -267,7 +270,7 @@ export function createHud(doc = document) {
         else if (loc.floor && loc.floor !== floor) other += 1;
       }
       const parts = [];
-      if (global) parts.push(`！全館：${titleOf(state, global)}（按 E）`);
+      if (global) parts.push(`！全館：${titleOf(state, global)}（${touch ? '點這裡' : '按 E'}）`);
       if (other) parts.push(floor === 1 ? `⬆ 2F 有事件 (${other})` : `⬇ 1F 有事件 (${other})`);
       const off = parts.join('　');
       set('offfloor', off);

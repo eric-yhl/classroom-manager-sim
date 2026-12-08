@@ -30,6 +30,7 @@ export function createInput(target = globalThis.window, { isActive = () => true 
   const listeners = new Set();
   const labelListeners = new Set();
   let pressed = null;
+  let virtual = null; // 畫面上的方向鍵（觸控）：按住的方向，跟按住鍵盤方向鍵一樣
   let capture = null; // 對話框開著時：先交給它（方向鍵改成選選項），回傳 true 表示吃掉這個鍵
 
   target.addEventListener('keydown', e => {
@@ -61,10 +62,17 @@ export function createInput(target = globalThis.window, { isActive = () => true 
     const i = held.indexOf(dir);
     if (i >= 0) held.splice(i, 1);
   });
-  target.addEventListener('blur', () => { held.length = 0; pressed = null; });
+  target.addEventListener('blur', () => { held.length = 0; pressed = null; virtual = null; });
 
   return {
-    currentDir: () => held[held.length - 1] ?? null,
+    currentDir: () => held[held.length - 1] ?? virtual,
+    // 觸控方向鍵：dir = 'up' 等（按下、滑到別的方向）或 null（放開）。新的方向也算「按了一下」（點一下走一格）
+    setVirtualDir: dir => {
+      const d = dir ?? null;
+      if (d === virtual) return;
+      virtual = d;
+      if (d && isActive()) pressed = d;
+    },
     onInteract: fn => listeners.add(fn),
     onToggleLabels: fn => labelListeners.add(fn),
     consumePressed: () => { const d = pressed; pressed = null; return d; },
