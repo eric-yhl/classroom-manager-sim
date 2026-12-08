@@ -223,10 +223,10 @@ export const CONFIG = {
     hard: {
       label: '困難',
       timeoutScale: 0.8,
-      perDayMult: 1.25, // 只有麻煩事變多（幸運事件不變）
+      perDayMult: 1.3, // 只有麻煩事變多（幸運事件不變）；1.25 → 1.3（polish-mobile-hard 平衡）
       negativeScale: 2.4,
       timeoutNegScale: 1.1,
-      churnMult: 1.3,
+      churnMult: 2.5, // 1.3 → 2.5：困難 average 休會 4–4.4 → 5.4–6.6／局（目標 5–9）
       wordOfMouth: [3, 4],
       followUpChance: 0.75,
       siblingPairs: 3,

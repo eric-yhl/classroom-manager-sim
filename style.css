@@ -399,6 +399,7 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 /* ───────── 觸控（手機、平板）：body.touch 由 main.js 設定（pointer: coarse 或第一次觸控） ───────── */
 .touch-only { display: none; }
 body.touch .touch-only { display: inline; }
+body.touch li.touch-only { display: list-item; }
 body.touch .key-only, body.touch .key-hint { display: none; }
 /* 對話框的「關閉／返回」（Esc）：滑鼠、觸控都可以點 */
 .dlg-close { flex: none; font: inherit; font-size: 13px; font-weight: bold; color: inherit; background: transparent;
@@ -460,6 +461,22 @@ body.touch .dlg-help { font-size: 12px; }
 #play.touch-land .goals, #play.touch-land .eventlog, #play.touch-land .notice { overflow-y: auto; }
 #play.touch-land .goals { font-size: 11px; }
 #play.touch-land .goals .inbox { max-height: none; }
+/* 橫向的目標欄比較矮（下面是方向鍵）：行距壓縮；還是放不下就在欄裡捲動——標題列（✉）固定在上面，
+   底下有「往下捲還有」（main.js updateGoalsScroll 加 .scrolly／.at-end），不會看起來像被切掉 */
+#play.touch-land .goals { line-height: 1.25; }
+#play.touch-land .goals-head { position: sticky; top: 0; z-index: 1; padding: 1px 3px 1px 6px; }
+#play.touch-land .inbox-btn { min-height: 28px; }
+/* 矮的橫向螢幕（手機橫拿）：方向鍵小一點（每一邊仍有 40px），左欄多留一點高度給目標 */
+@media (max-height: 430px) { #play.touch-land .dpad { width: 120px; height: 120px; } }
+#play.touch-land .goals-list { padding: 2px 6px 3px; }
+#play.touch-land .goals-list li.mission, #play.touch-land .goals-list li.manager, #play.touch-land .goals-list li.strikes,
+#play.touch-land .goals-list li.competitor { margin-top: 2px; padding-top: 2px; }
+#play.touch-land .goals-list .m-sub { flex-wrap: wrap; column-gap: 6px; row-gap: 0; padding-left: 12px; }
+#play.touch-land .goals-list .m-dl { white-space: nowrap; }
+#play.touch-land .goals.scrolly::after { content: '▾ 往下捲還有'; position: sticky; bottom: 0; display: block; padding: 6px 0 1px;
+  text-align: center; font-size: 10px; color: #ffe6a0; pointer-events: none;
+  background: linear-gradient(rgba(30, 24, 36, 0), rgba(30, 24, 36, .97) 55%); }
+#play.touch-land .goals.scrolly.at-end::after { visibility: hidden; }
 #play.touch-land #toast { font-size: 13px; padding: 4px 8px; }
 #play.touch-port #toast, #play.touch-land #toast { overflow-y: auto; }
 #play.touch-port #toast { font-size: 13px; padding: 4px 10px; }
