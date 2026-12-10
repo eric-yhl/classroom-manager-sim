@@ -41,6 +41,8 @@ import { tapToTile, classifyTap, resolveGoal, planRoute, nextDir, markerTile } f
 import { markerAnchor } from './render/eventMarkers.js';
 import { createTouchControls } from './render/touchControls.js';
 import { drawTapMarker } from './render/tapMarker.js';
+import { createAudio } from './render/audio.js';
+import { cuesForEvents, choiceCue, finalCue } from './core/cues.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -86,6 +88,39 @@ function safeStorage() {
   }
 }
 const storage = safeStorage();
+// ───────── 音效（render/audio.js：WebAudio 合成；什麼時候響由 core/cues.js 決定）─────────
+const audio = createAudio({ storage });
+const sfx = name => { if (name) audio.play(name); };
+const soundBtns = [document.getElementById('sound-btn'), document.getElementById('title-sound-btn')];
+audio.onChange(muted => {
+  for (const b of soundBtns) {
+    b.textContent = b.classList.contains('title-sound') ? (muted ? '🔇 音效關' : '🔊 音效') : (muted ? '🔇' : '🔊');
+    b.setAttribute('aria-pressed', String(!muted));
+    b.title = muted ? '音效：關（V 打開）' : '音效：開（V 關掉）';
+  }
+});
+function toggleSound() {
+  const muted = audio.toggle();
+  sfx('click');
+  if (state && !ui.modal) toast(muted ? '🔇 音效關掉了（V 或 🔇 再打開）' : '🔊 音效打開了', 1400, { now: true });
+}
+for (const b of soundBtns) {
+  b.addEventListener('mousedown', e => e.preventDefault()); // 不要搶走焦點（之後的空白鍵不會又按到它）
+  b.addEventListener('click', toggleSound);
+}
+// V：音效開關（任何畫面都可以；在文字框裡打字時不算）
+window.addEventListener('keydown', e => {
+  if (e.code !== 'KeyV' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  e.preventDefault();
+  toggleSound();
+});
+// 其他按鈕：輕輕的「喀」
+document.addEventListener('click', e => {
+  const b = e.target instanceof Element ? e.target.closest('button') : null;
+  if (b && !b.classList.contains('sound-btn')) sfx('click');
+});
 if (SPEED !== 1) {
   const badge = document.getElementById('hud-speed');
   badge.textContent = `×${SPEED}`;
@@ -589,6 +624,7 @@ function syncBadges(now = performance.now()) {
   ui.badgesSeen = list.length;
   recordBadges(badgeStore, fresh, state.mode);
   if (ui.modal) return; // 結算／結局開著：不提示（結算畫面列出「新成就」）
+  sfx('badge');
   for (const id of fresh) {
     toast(`🏅 解鎖成就：「${badgeById(id)?.name ?? id}」`, 3600);
     celebrate(now, '成就解鎖！');
@@ -614,6 +650,7 @@ function syncWithdrawals() {
   const fresh = list.slice(ui.wdSeen);
   ui.wdSeen = list.length;
   if (ui.modal || state.clock.ended) return;
+  sfx('withdraw');
   for (const w of fresh) {
     const why = WITHDRAW_REASONS[w.reason];
     toast(`🎒 ${w.name} 休會了${why ? `（${why}）` : ''}……`, 3600);
@@ -733,12 +770,15 @@ function openBlockingScreen() {
   const screen = blockingScreen(state);
   ui.modal = screen;
   if (screen) dismissNotice();
-  if (screen === 'summary') hud.showSummary(state);
-  else if (screen === 'final') {
+  if (screen === 'summary') {
+    hud.showSummary(state);
+    sfx('summary');
+  } else if (screen === 'final') {
     syncBadges(); // 通關才拿得到的成就（advanceDay 的 finishGame 之後）
     clearSave(storage); // 結束的遊戲不能「繼續」
     if (dialog.open) closeDialog();
     hud.showFinal(state);
+    sfx(finalCue(state.ending));
   }
 }
 
@@ -993,6 +1033,7 @@ function pickChoice(i) {
     closeDialog();
     return;
   }
+  sfx(choiceCue(r));
   handleEvents(r.out);
   // 結果不好 → 前輩短評（core/mentor.js）接在結果下面，顯示久一點（提示在地圖外面，不擋畫面）
   if (r.tip) toast(`${r.text ? `${r.text}\n` : ''}💡 ${r.tip}`, 6500);
@@ -1047,6 +1088,7 @@ function syncDialog() {
 }
 
 function handleEvents(events) {
+  audio.playAll(cuesForEvents(events)); // 音效（core/cues.js）
   for (const e of events) {
     if (e.type === 'satisfaction' && e.floor === state.player.floor) {
       const sign = e.delta >= 0 ? '+' : '';
