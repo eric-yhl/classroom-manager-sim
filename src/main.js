@@ -43,6 +43,7 @@ import { createTouchControls } from './render/touchControls.js';
 import { drawTapMarker } from './render/tapMarker.js';
 import { createAudio } from './render/audio.js';
 import { cuesForEvents, choiceCue, finalCue } from './core/cues.js';
+import { localDateKey, dailySeed, dailyLabel, dailyBest, recordDailyBest, DAILY_MODE } from './core/daily.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
 const TOP_MARGIN = 8;
@@ -145,8 +146,10 @@ const ui = {
 // 事件對話框另外處理：CONFIG.dialogPausesClock 時，對話框開著也暫停（見 update）。
 const PAUSING_SCREENS = new Set(['summary', 'final', 'title', 'help']);
 const DEBUG = params.has('debug');
-// ?debug=1 的局（主控台可以改狀態）拿到的成就不存進跨局紀錄
-const badgeStore = DEBUG ? null : storage;
+// 除錯的局（?debug=1 主控台可以改狀態、?seed 固定種子、?speed 加速）拿到的成就、每日挑戰的分數不存進跨局紀錄
+const DEBUG_RUN = DEBUG || params.has('seed') || SPEED !== 1;
+const badgeStore = DEBUG_RUN ? null : storage;
+const dailyStore = DEBUG_RUN ? null : storage;
 let showAllLabels = false;
 let pixelScale = 1; // 每個邏輯像素是幾個裝置像素（整數）
 let cssScale = 1;   // 每個邏輯像素是幾個 CSS px
@@ -590,6 +593,11 @@ function setNewMode(mode) {
 for (const b of document.querySelectorAll('.mode-btn')) b.addEventListener('click', () => setNewMode(b.dataset.mode));
 function refreshTitleExtras() {
   setNewMode(newMode);
+  // 每日挑戰：今天的日期、今天的最佳分數
+  const today = localDateKey();
+  const dBest = dailyBest(storage, today);
+  document.getElementById('daily-name').textContent = `📅 每日挑戰 ${dailyLabel(today)}`;
+  document.getElementById('daily-info').textContent = `固定普通難度・今天大家的題目都一樣・${dBest ? `今天最佳 ${dBest.score} 分（${dBest.grade}）` : '今天還沒挑戰'}`;
   const got = Object.keys(loadAchievements(storage).unlocked).length;
   document.getElementById('badges-btn-text').textContent = `成就 ${got}／${BADGE_IDS.length}`;
   const icon = document.getElementById('badges-btn-icon');
@@ -658,6 +666,9 @@ function syncWithdrawals() {
 }
 
 function showSelect() {
+  const sd = document.getElementById('select-daily');
+  sd.hidden = !pendingDaily;
+  sd.textContent = pendingDaily ? `📅 每日挑戰 ${dailyLabel(pendingDaily)}（普通）：選哪一位教室長都可以，學生和事件大家都一樣。` : '';
   confirmEl.hidden = true;
   titleEl.hidden = true;
   playEl.hidden = true;
@@ -667,14 +678,18 @@ function showSelect() {
 
 function setupTitle() {
   drawTitleScene(document.getElementById('title-art'));
-  document.getElementById('btn-new').addEventListener('click', () => {
+  // 新遊戲／每日挑戰（daily：日期）：有存檔要先確認會被覆蓋
+  const askNewGame = daily => {
+    pendingDaily = daily;
     if (preview && !preview.error) {
       document.getElementById('confirm-text').textContent =
-        `已經有一個存檔（第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}）。開新遊戲之後，舊的存檔會被覆蓋。`;
+        `已經有一個存檔（第${preview.day}天・${MANAGERS[preview.managerId]?.name ?? ''}）。${daily ? '開始每日挑戰' : '開新遊戲'}之後，舊的存檔會被覆蓋。`;
       confirmEl.hidden = false;
       document.getElementById('confirm-no').focus({ preventScroll: true });
     } else showSelect();
-  });
+  };
+  document.getElementById('btn-new').addEventListener('click', () => askNewGame(null));
+  document.getElementById('btn-daily').addEventListener('click', () => askNewGame(localDateKey()));
   document.getElementById('confirm-yes').addEventListener('click', showSelect);
   document.getElementById('confirm-no').addEventListener('click', () => {
     confirmEl.hidden = true;
@@ -683,7 +698,8 @@ function setupTitle() {
   confirmEl.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('confirm-no').click(); });
   document.getElementById('btn-continue').addEventListener('click', continueGame);
   document.getElementById('select-back').addEventListener('click', showTitle);
-  document.getElementById('btn-again').addEventListener('click', () => { leaveGame(); showSelect(); });
+  // 再玩一次：一般的新遊戲（每日挑戰之後也是；要再挑戰今天的題目就從標題畫面進去）
+  document.getElementById('btn-again').addEventListener('click', () => { leaveGame(); pendingDaily = null; showSelect(); });
   document.getElementById('btn-title').addEventListener('click', () => { leaveGame(); showTitle(); });
 }
 
@@ -732,7 +748,15 @@ function setupSelect() {
 }
 
 let firstGame = true;
+let pendingDaily = null; // 選角色之後要開始的每日挑戰（日期）；null = 一般的新遊戲
 function start(id) {
+  if (pendingDaily) { // 每日挑戰：種子由日期決定、難度固定普通（不用 ?seed，也不影響之後的「再玩一次」）
+    const key = pendingDaily;
+    pendingDaily = null;
+    clearSave(storage);
+    beginPlay(createGame({ managerId: id, seed: dailySeed(key), mode: DAILY_MODE, daily: key }));
+    return;
+  }
   // ?seed= 只用在第一局；再玩一次換新的種子
   const seed = firstGame ? SEED : (Date.now() >>> 0);
   firstGame = false;
@@ -747,6 +771,9 @@ function beginPlay(s) {
   selectEl.hidden = true;
   playEl.hidden = false;
   hud.reset();
+  const hd = document.getElementById('hud-daily');
+  hd.hidden = !state.daily;
+  hd.textContent = state.daily ? `📅 每日挑戰 ${dailyLabel(state.daily)}` : '';
   Object.assign(ui, { route: null, anim: null, toast: null, stairLock: null, modal: null, dialog: null, lastNow: null, notice: null, saveWarned: false, tutorialShown: new Set(), tutorialFirstEvent: false });
   // Phase G：讀檔前就有的成就、休會不用再提示（成就還是補存一次）
   ui.badgesSeen = state.badges?.length ?? 0;
@@ -778,8 +805,22 @@ function openBlockingScreen() {
     clearSave(storage); // 結束的遊戲不能「繼續」
     if (dialog.open) closeDialog();
     hud.showFinal(state);
+    if (state.daily) showDailyResult();
     sfx(finalCue(state.ending));
   }
+}
+
+// 結局畫面：每日挑戰的成績（記下今天的最佳分數；除錯的局不記）
+function showDailyResult() {
+  const e = state.ending;
+  const r = recordDailyBest(dailyStore, state.daily, { score: e.score.total, grade: e.grade, managerId: state.managerId, kind: e.kind });
+  const p = document.createElement('p');
+  p.className = 'daily-result';
+  const note = !dailyStore ? '（除錯模式，不記錄）' : r.improved ? '🎉 今天的新紀錄！' : `今天最佳 ${r.best.score} 分（${r.best.grade}）`;
+  p.textContent = `📅 每日挑戰 ${dailyLabel(state.daily)}：這一局 ${e.score.total} 分（${e.grade}）・${note}`;
+  const head = document.querySelector('#final-body .ending-head');
+  if (head) head.after(p);
+  else document.getElementById('final-body').prepend(p);
 }
 
 function toggleLabels() {

@@ -310,6 +310,15 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 /* 音效開關（V）：上方列、標題畫面（都在地圖外面） */
 .sound-btn { min-width: 34px; padding: 2px 6px !important; line-height: 1.3; }
 .sound-btn[aria-pressed="false"] { opacity: .75; }
+/* 每日挑戰 */
+.daily-btn { font: inherit; font-weight: bold; font-size: 18px; min-width: 260px; padding: 6px 18px; cursor: pointer;
+  color: #fff3d6; background: #3a4a6a; border: 3px solid #f2c14e; box-shadow: 0 4px 0 #8a6a1a; }
+.daily-btn small { display: block; font-size: 13px; font-weight: normal; color: #ffe6a0; }
+.daily-btn:hover, .daily-btn:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
+.select-daily { color: #ffe6a0; font-weight: bold; }
+.hud-daily { padding: 2px 10px; border-radius: 6px; background: #3a4a6a; color: #ffe6a0; font-size: 14px; border: 1px solid #f2c14e; }
+body.touch .hud-daily { font-size: 12px; padding: 1px 7px; }
+.daily-result { margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; background: #e6edf8; border: 2px solid #3a4a6a; color: #20324e; font-weight: bold; }
 .title-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
 .title-sound { font-size: 15px !important; padding: 4px 12px !important; }
 .panel.help { width: min(640px, calc(100vw - 32px)); text-align: left; font-size: 14px; }
