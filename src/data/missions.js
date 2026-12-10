@@ -21,7 +21,7 @@ export const MISSIONS = [
             { text: '「可以幫教室長寫一段心得嗎？」', costMinutes: 5, when: 'happyCandidate', tags: ['interview'],
               roll: { base: 0.5, tag: 'interview' }, effects: { inviteHappy: true },
               onSuccess: { effects: { missionDone: true }, text: '「好啊！我要寫教室長請我喝過珍奶。」榜單有著落了！' },
-              onFail: { effects: { refusedHappy: true }, next: 'invite', text: '「呃……我作文很爛耶。」被婉拒了。換一位試試看吧。' } },
+              onFail: { tip: '前輩：有些學生就是怕寫作文，別硬逼。換一位滿意度高的學生問問看。', effects: { refusedHappy: true }, next: 'invite', text: '「呃……我作文很爛耶。」被婉拒了。換一位試試看吧。' } },
             { text: '下次再問', costMinutes: 0, dismiss: true },
           ],
         },

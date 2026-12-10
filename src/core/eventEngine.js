@@ -28,6 +28,7 @@ import { completeMissionByInst, cancelImpossibleMissions } from './missions.js';
 import { missionById } from '../data/missions.js';
 import { postponeForClosure, resolveInspectionClash } from './managerVisit.js'; // 循環 import：只在執行時呼叫
 import { tally } from './tally.js';
+import { mentorTip } from './mentor.js';
 import {
   modeOf, eventTimeout, competitorActive, addStrike, wordOfMouth, scheduleFollowUp, dueFollowUps, adjustTalkScore, withdrawStudent,
 } from './challenge.js';
@@ -1241,6 +1242,10 @@ export function choose(state, instId, index, opts = {}) {
   if (soothe && inst.bind.studentId != null && success !== false && satGain > 0) tally(state, 'soothes', { studentId: inst.bind.studentId }, doneAt(state));
   purgeWithdrawn(state, out); // 選項的效果讓學生休會了 → 跟他有關的事件收掉
   const text = fmt(state, inst, branch?.text ?? c.result ?? '');
+  // 客訴事件（complaint）最後的結果讓學生滿意度淨下降（沒擲骰的爛回答，例如 P1「送分題」）也算處理失敗（見下面的 finish）
+  const complaintFailed = !!def.complaint && satGain < 0;
+  // 前輩短評（core/mentor.js）：結果不好時說明為什麼、怎麼做比較好
+  const tip = mentorTip(def, c, { success, failed: complaintFailed });
   const next = inst.flags.end ? null : branch?.next ?? c.next ?? null; // flags.end：效果決定這件事結束了（A7 全部通知到）
   if (next && state.events.active.includes(inst)) {
     inst.touched = true; // 玩家已經在處理了（經理不會因為它扣分）
@@ -1255,10 +1260,10 @@ export function choose(state, instId, index, opts = {}) {
   } else {
     // 客訴事件（complaint）最後的結果讓學生滿意度淨下降（沒擲骰的爛回答，例如 P1「送分題」）也算處理失敗：
     // 記點、口耳相傳、隔天再打來，跟誠實嘗試但擲骰失敗一樣（亂回答不會比認真處理還划算）
-    const failed = success === false || (def.complaint && satGain < 0);
+    const failed = success === false || complaintFailed;
     finish(state, inst, failed ? 'fail' : 'done', text, out);
   }
-  return { ok: true, text, success, next, out };
+  return { ok: true, text, success, next, out, tip };
 }
 
 // 讀檔時：玩家自己開到一半的預約不保留

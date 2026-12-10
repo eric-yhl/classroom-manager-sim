@@ -45,7 +45,7 @@ canvas { image-rendering: pixelated; }
 .lbl.focus { font-size: 15px; background: #fff3d6; color: #4a3428; border: 2px solid #4a3428; z-index: 1; }
 /* 提示（toast）：位置由 main.js 的 layout 決定，永遠在地圖外面 */
 #toast { position: absolute; left: 0; top: 0; background: rgba(0,0,0,.8); color: var(--ink); padding: 6px 12px;
-  border-radius: 6px; border: 1px solid #5a5468; font-size: 14px; line-height: 1.4; }
+  border-radius: 6px; border: 1px solid #5a5468; font-size: 14px; line-height: 1.4; white-space: pre-line; }
 #toast.side { text-align: left; }
 #toast.strip { transform: translateX(-50%); text-align: center; width: max-content; }
 

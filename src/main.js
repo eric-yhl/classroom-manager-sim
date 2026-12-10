@@ -994,7 +994,9 @@ function pickChoice(i) {
     return;
   }
   handleEvents(r.out);
-  if (r.text) toast(r.text, 3200);
+  // 結果不好 → 前輩短評（core/mentor.js）接在結果下面，顯示久一點（提示在地圖外面，不擋畫面）
+  if (r.tip) toast(`${r.text ? `${r.text}\n` : ''}💡 ${r.tip}`, 6500);
+  else if (r.text) toast(r.text, 3200);
   // 還有下一步、還在同一個地方、也不用忙 → 對話框繼續；不然關掉
   const still = state.events.active.find(x => x.id === inst.id);
   if (still && !isBusy(state) && playerMatches(state, still, state.player)) {
