@@ -31,7 +31,9 @@ function emptyStats() {
 //   所以某一天的計畫只看種子和天數，跟畫面更新頻率、之前用了多少亂數都無關。
 // - ambient：只影響外觀的東西（老師站哪、走去哪、停多久）。會因畫面更新頻率而不同，沒關係。
 // mode：'normal'（普通）| 'hard'（困難），CONFIG.modes
-export function createGame({ managerId, seed = 1, mode = 'normal' }) {
+// daily：每日挑戰的日期 'YYYY-MM-DD'（core/daily.js；種子由呼叫端用 dailySeed 算好傳進來），一般的局是 null。
+// 舊存檔沒有這個欄位（= 一般的局），所以不用升存檔版本。
+export function createGame({ managerId, seed = 1, mode = 'normal', daily = null }) {
   const setup = createRng(deriveSeed(seed, 'setup'));
   const students = createStudents(setup);
   const teachers = createTeachers();
@@ -43,6 +45,7 @@ export function createGame({ managerId, seed = 1, mode = 'normal' }) {
     managerId,
     seed,
     mode: CONFIG.modes[mode] ? mode : 'normal',
+    daily: typeof daily === 'string' ? daily : null,
     rng,
     clock: createClock(),
     player: { ...START, facing: 'down' },

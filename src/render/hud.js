@@ -17,6 +17,7 @@ import { modeOf, modeLabel, strikeState, titleIndexFor, totalStars, competitorAc
 import { BADGES } from '../data/achievements.js';
 import { badgesOfDay } from '../core/achievements.js';
 import { badgeIcon, starIcon, titleIcon } from './icons.js';
+import { dailyLabel } from '../core/daily.js';
 
 // 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
 export function commentRowText(state) {
@@ -306,7 +307,7 @@ export function createHud(doc = document) {
     showSummary(state) {
       const i = clockInfo(state.clock);
       const st = state.today.stats;
-      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}`;
+      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}${state.daily ? `・每日挑戰 ${dailyLabel(state.daily)}` : ''}`;
       summaryBody.replaceChildren();
       if (state.today.closed) {
         // A7：停課日直接快轉到結算（§7.2）
@@ -508,7 +509,7 @@ export function createHud(doc = document) {
       badge.style.background = GRADE_COLORS[e.grade];
       const ht = el('div');
       ht.append(el('div', 'ending-title', end.title),
-        el('div', 'ending-sub', `${MANAGERS[state.managerId]?.name ?? ''}・${modeLabel(state.mode)}模式・${TITLES[titleIndexFor(totalStars(state))].name}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
+        el('div', 'ending-sub', `${state.daily ? `每日挑戰 ${dailyLabel(state.daily)}・` : ''}${MANAGERS[state.managerId]?.name ?? ''}・${modeLabel(state.mode)}模式・${TITLES[titleIndexFor(totalStars(state))].name}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
       head.append(badge, ht);
       finalBody.append(head);
       finalBody.append(el('p', 'ending-text', over ? `${GAME_OVER_ENDINGS[e.reason] ?? ''}\n\n${end.text}` : end.text));
