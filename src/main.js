@@ -1516,6 +1516,28 @@ function isTouchDevice() {
   if (mq('(pointer: coarse)')) return true;
   return (navigator.maxTouchPoints ?? 0) > 0 && !mq('(hover: hover) and (pointer: fine)');
 }
+// ───────── PWA：service worker（離線玩、加到主畫面）─────────
+// 只在 https 的正式網址（GitHub Pages）註冊。本機開發（localhost、區網的 http）不註冊，而且把以前註冊過的移除，
+// 才不會拿到舊檔案；要在本機測試就加 ?sw=1。註冊好之後把這次載入的檔案清單交給它存起來（第一次開啟也能離線玩）。
+function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  const wanted = params.has('sw') || (location.protocol === 'https:' && !local);
+  if (!wanted) {
+    navigator.serviceWorker.getRegistrations?.().then(rs => rs.forEach(r => r.unregister())).catch(() => {});
+    return;
+  }
+  navigator.serviceWorker.register('sw.js')
+    .then(() => navigator.serviceWorker.ready)
+    .then(reg => {
+      const urls = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin));
+      reg.active?.postMessage({ type: 'precache', urls: [new URL('./', location.href).href, ...new Set(urls)] });
+    })
+    .catch(() => { /* 不能用就算了：遊戲照玩 */ });
+}
+if (document.readyState === 'complete') registerServiceWorker();
+else window.addEventListener('load', registerServiceWorker, { once: true });
+
 if (isTouchDevice()) setTouchMode(true);
 window.addEventListener('touchstart', () => setTouchMode(true), { passive: true, once: true });
 setupSelect();

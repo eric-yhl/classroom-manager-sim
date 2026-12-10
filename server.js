@@ -12,6 +12,7 @@ const MIME = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
@@ -20,9 +21,9 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-// 只提供遊戲需要的檔案：根目錄的 index.html、style.css，以及 src/、assets/ 底下的檔案
-const ALLOWED_FILES = new Set(['index.html', 'style.css']);
-const ALLOWED_DIRS = new Set(['src', 'assets']);
+// 只提供遊戲需要的檔案：根目錄的 index.html、style.css、PWA 的 manifest 和 service worker，以及 src/、assets/、icons/ 底下的檔案
+const ALLOWED_FILES = new Set(['index.html', 'style.css', 'manifest.webmanifest', 'sw.js']);
+const ALLOWED_DIRS = new Set(['src', 'assets', 'icons']);
 // 每一段路徑只能是英數、底線、連字號、點，且不能以點開頭或結尾（擋掉 .git、..、~、:、\、空白、NUL）
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]([A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/;
 
