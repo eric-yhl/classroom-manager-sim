@@ -25,7 +25,9 @@
   macOS／Linux 用 `ipconfig getifaddr en0` 或 `hostname -I`。防火牆要允許 Node.js 使用這個 port。）
 
 > ES modules 不能用 `file://` 直接開 `index.html`，一定要經過伺服器。
-> 伺服器只提供 `index.html`、`style.css`、`src/`、`assets/` 底下的檔案。
+> 伺服器只提供 `index.html`、`style.css`、`manifest.webmanifest`、`sw.js`，以及 `src/`、`assets/`、`icons/` 底下的檔案。
+
+線上版（GitHub Pages）：<https://eric-yhl.github.io/classroom-manager-sim/>
 
 ## 操作
 
@@ -37,6 +39,7 @@
 | J | 事件紀錄 |
 | M | 區管訊息（訊息匣） |
 | L | 顯示所有物件的標籤 |
+| V（或上方列的 🔊／🔇） | 音效開關（記在瀏覽器裡；M 已經是訊息匣，所以用 V） |
 | H（或上方列的「？」） | 操作說明（開著時遊戲暫停；對話框開著時不能開） |
 
 ### 手機、平板（觸控）
@@ -50,7 +53,7 @@
 | 左下的方向鍵 | 按住一直走（= 按住方向鍵；手指可以滑到別的方向） |
 | 右下的 **A** | 互動（= 空白鍵） |
 | 對話框 | 點選項就會選；右上的「關閉」／「返回」= Esc |
-| 「事件」、✉、「顯示標籤」、「？」 | J、M、L、H |
+| 「事件」、✉、「顯示標籤」、🔊、「？」 | J、M、L、V、H |
 
 走路途中打開對話框、開始忙（頭上的進度條）、或按了方向鍵，就會停下來。
 版面：直拿是「上方資訊 → 地圖 → 提示 → 方向鍵／A」；橫拿是「左：目標＋方向鍵、中：地圖、右：事件紀錄／提示＋A」，地圖比較大。
@@ -105,6 +108,16 @@
 - **提早結束**：在籍人數低於 10 人，或連續 2 週只達成 0–1 項目標（第 1 週不算）。
 - **角色**：女教室長安撫學生、家長面談（+10%）比較強，處理設備比較慢；男教室長走得快、處理設備快，安撫比較弱。
 - 每天結算後自動存檔（`localStorage`），標題畫面可以「繼續」。
+- **前輩短評**：選項的結果不好（擲骰失敗、客訴處理失敗、讓滿意度下降、讓學生休會、把機會趕走…）時，結果的提示下面多一句
+  「💡 前輩：……」說明為什麼、怎麼做比較好。資料在 `events.js`／`tasks.js`／`missions.js` 選項的 `tip`（或擲骰失敗的 `onFail.tip`），
+  沒寫的用分類的預設（`src/core/mentor.js`）；測試保證每個可能出事的選項都有自己的一句。
+- **每日挑戰**：標題畫面的「📅 每日挑戰 12/10」用今天的本地日期當種子（`src/core/daily.js`），大家拿到一樣的學生、班表和事件，
+  難度固定普通（兩位教室長都可以選）。上方列、結算、結局都會標示；每天的最佳分數記在另一個 `localStorage` 鍵，標題畫面會顯示。
+  每日挑戰算一般的局（成就照拿）；結束後「再玩一次」是一般的新遊戲（要再挑戰同一天就從標題畫面進去）。
+- **分享成績**：結局畫面的「分享成績」：手機用系統的分享選單，電腦複製到剪貼簿（「已複製，可以貼給朋友」）；都不行就顯示一個可以自己選取的文字框。
+  文字有難度、教室長、評等、總分、頭銜與星星、休會人數、每日挑戰的日期和網址（`src/core/share.js`）。
+- **音效**：WebAudio 即時合成的短音效（沒有音檔）：事件出現、好結果、壞結果、學生休會、任務完成、成就、結算，結局依評等各有一段。
+  第一次點擊或按鍵後才開始發聲（iOS 的限制）。V 或 🔊 關掉（會記住；關掉時完全不建立 AudioContext）。
 
 ## 除錯用網址參數
 
@@ -113,9 +126,23 @@
 | `?seed=123` | 固定亂數種子（第一局） |
 | `?speed=20` | 遊戲時間加快 20 倍（0.1–200；只影響時鐘與 NPC，不影響教室長走路） |
 | `?debugEvent=S1,A6` | 條件符合時強制產生這些事件 |
+| `?sw=1` | 在本機也註冊 service worker（測試離線用；之後不加這個參數開一次就會自動移除） |
 | `?debug=1` | 在主控台開放 `window.__game`（讀狀態、`spawn('S1')`、`advance(30)`、`continueDay()`、`closeTomorrow()`、`teleport(…)` 等） |
 
 例：<http://localhost:8766/?seed=7&speed=10&debug=1>
+
+加了 `?debug`、`?seed` 或 `?speed`（不是 1）的局是除錯的局：成就和每日挑戰的最佳分數都不會記錄。
+
+## 加到主畫面（PWA）、離線玩
+
+- `manifest.webmanifest`（短名「教室長」、全螢幕、可以直拿或橫拿）＋像素圖示 `icons/`（`node tools/make-icons.mjs` 重新產生）。
+  手機瀏覽器選「加到主畫面」就像 App 一樣開；iOS 用 `apple-touch-icon` 和 `apple-mobile-web-app-capable`。
+- `sw.js`（service worker）：同網站的檔案一律**網路優先**（跟伺服器確認有沒有新版，4 秒沒回應或離線才用快取），
+  所以部署新版之後有網路就一定拿到新檔案；第一次開啟載入完就把用到的檔案存好，之後離線也能玩。
+  快取名稱有版本（`VERSION`），只有改了快取結構才需要改；舊的快取會自動刪掉。
+- **只在 https 的正式網址註冊**。本機開發（`localhost`、`127.0.0.1`、區網的 http）不註冊，而且會把以前註冊過的移除，
+  所以開發時永遠拿到最新的檔案（本機伺服器也是 `Cache-Control: no-store`）。要在本機測試離線就加 `?sw=1`。
+- 所有路徑都是相對的，GitHub Pages 的子路徑 `/classroom-manager-sim/` 也能用。
 
 ## 測試
 
@@ -129,17 +156,20 @@ node tools/balance.mjs 80 average --mode=hard --parts     # 困難模式；--set
   每個事件在真人速度下單獨處理一定來得及（`tests/phaseF2.test.js`；困難模式：從好的出發點一定來得及，`tests/phaseG.test.js`）、
   Phase G 的機制（記點、約談、客訴連鎖、流失、兄弟姊妹、對面補習班、星星、頭銜、成就與跨局保存、難度、存檔）。
 - 觸控：點地圖的座標換算、走到物件／人／事件旁邊的路線、方向鍵、手機版面的放大（`tests/tapRoute.test.js`）。
+- 前輩短評（`mentor.test.js`：每個可能出事的選項都有短評、引擎有帶出來）、音效提示的對應（`cues.test.js`）、
+  每日挑戰的日期→種子與最佳分數（`daily.test.js`）、分享的文字（`share.test.js`）、PWA 的檔案與路徑（`pwa.test.js`）。
 - `tests/helpers/humanBot.js`：平衡用的機器人（真的走 BFS 距離，有反應與閱讀時間，會主動約面談、準時倒垃圾、用期望值做選擇）。
 
 ## 專案結構
 
 ```
 index.html, style.css      畫面
+manifest.webmanifest, sw.js, icons/   PWA（加到主畫面、離線玩）
 src/data/                  所有資料與數值（config.js、events.js、tasks.js、missions.js、地圖、角色）
 src/core/                  純邏輯（不碰 DOM，可以在 Node 測試；tapRoute.js = 觸控的點地圖走路）
-src/render/                畫面（canvas、HUD、對話框）
+src/render/                畫面（canvas、HUD、對話框、音效 audio.js）
 src/main.js                遊戲迴圈與輸入
 server.js, serve.ps1       靜態伺服器
 docs/superpowers/          設計文件與各階段的實作計畫
-tests/, tools/             測試與平衡工具
+tests/, tools/             測試、平衡工具、圖示產生器（tools/make-icons.mjs）
 ```
