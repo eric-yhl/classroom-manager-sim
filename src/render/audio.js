@@ -71,7 +71,8 @@ export function createAudio({ storage = null, target = window } = {}) {
       master.gain.value = VOLUME;
       master.connect(ctx.destination);
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // suspended，或 iOS 被電話／其他 App 打斷之後的 'interrupted'：在使用者操作裡 resume
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
     return ctx;
   }
   // 使用者操作時建立／喚醒（iOS 只有在操作裡 resume 才有效）

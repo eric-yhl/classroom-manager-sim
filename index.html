@@ -199,13 +199,13 @@
         <div class="panel ending">
           <h2 id="final-title">結局</h2>
           <div id="final-body"></div>
+          <!-- 分享成績：複製好了的提示放在按鈕上面（不會被面板底部切掉；一般的提示在結局畫面底下會被擋住）；都失敗時按鈕下面給一個可以自己選取的文字框 -->
+          <p id="share-msg" class="share-msg" role="status" hidden></p>
           <div class="ending-buttons">
             <button id="btn-share" class="share-btn" type="button">分享成績</button>
             <button id="btn-again" type="button">再玩一次</button>
             <button id="btn-title" type="button">回標題</button>
           </div>
-          <!-- 分享成績：複製好了的提示（結局畫面開著時下面的提示被擋住，所以放在這裡）；都失敗時給一個可以自己選取的文字框 -->
-          <p id="share-msg" class="share-msg" role="status" hidden></p>
           <textarea id="share-text" class="share-text" rows="6" readonly hidden aria-label="分享的文字"></textarea>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localDateKey, isDateKey, dailySeed, dailyLabel, loadDailyBests, dailyBest, recordDailyBest, DAILY_KEY, DAILY_MODE } from '../src/core/daily.js';
 import { createGame, serialize, deserialize } from '../src/core/state.js';
+import { saveGame, savePreview } from '../src/core/save.js';
 
 function fakeStorage(init = {}) {
   const m = new Map(Object.entries(init));
@@ -78,4 +79,13 @@ test('only the most recent 30 days are kept', () => {
   const keys = Object.keys(loadDailyBests(st)).sort();
   assert.equal(keys.length, 30);
   assert.equal(keys.at(-1), localDateKey(new Date(2026, 10, 40)));
+});
+
+test('save preview tells the title screen that the saved game is a daily', () => {
+  const st = fakeStorage();
+  const key = '2026-12-10';
+  saveGame(st, createGame({ managerId: 'male', seed: dailySeed(key), daily: key }));
+  assert.equal(savePreview(st).daily, key);
+  saveGame(st, createGame({ managerId: 'male', seed: 4 }));
+  assert.equal(savePreview(st).daily, null);
 });

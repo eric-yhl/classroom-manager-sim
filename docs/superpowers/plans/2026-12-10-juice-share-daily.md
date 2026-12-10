@@ -42,6 +42,17 @@
    - 只在 https 且不是 localhost 時註冊；本機（含區網 http）載入時會把舊的註冊移除；`?sw=1` 強制註冊（測試用）。
    - `server.js` 多提供 `manifest.webmanifest`、`sw.js`、`icons/`。
 
+## Code review 之後的修正
+
+- `sw.js`（v2）：頁面逾時用快取首頁時記下 `resultingClientId`，那一頁之後的請求都快取優先（不會舊 index.html 配新 JS）；
+  其他檔案沒有逾時，只有網路錯誤才用快取；所有頁面存在同一個鍵（`new URL('./', scope)`）；逾時後才回來的回應照樣存；
+  安裝時 `cache: 'reload'`。`tests/sw.test.js` 把真的 sw.js 放進 vm 用假的 caches／fetch／計時器測。
+- main.js：新功能用到的元素都先確認存在（舊的 index.html 也不會壞）。
+- `openBlockingScreen` 已經開著同一個頁面就不再開（同一批有 dayEnded＋gameOver）；每日挑戰的成績一局只記一次（`ui.dailyResult`）。
+  結算按「繼續」時先清掉 `ui.modal`（颱風停課日又是結算）。
+- 「已複製」移到按鈕上面；每日挑戰的結局訊息寫日期（12/10 的新紀錄）；按每日挑戰時更新按鈕上的日期；
+  存檔是每日挑戰時「繼續」和覆蓋確認會標示（`savePreview().daily`）；音效在 `state !== 'running'`（iOS interrupted）時也 resume。
+
 ## 驗證（Playwright＋Edge，`?debug=1`，另開 port 8777 的伺服器）
 
 - `npm test`：444 → 470（新增 mentor 6、cues 4、daily 7、share 3、pwa 6）。

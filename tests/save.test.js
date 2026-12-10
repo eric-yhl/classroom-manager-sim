@@ -35,7 +35,7 @@ test('save after the summary, load restores the next day at 14:00 with no blocki
   assert.ok(r.state);
   assert.equal(serialize(r.state), serialize(g));
   assert.equal(blockingScreen(r.state), null);
-  assert.deepEqual(savePreview(st), { day: 2, managerId: 'male', ended: false, mode: 'normal' });
+  assert.deepEqual(savePreview(st), { day: 2, managerId: 'male', ended: false, mode: 'normal', daily: null });
 });
 
 test('no save / cleared save', () => {
