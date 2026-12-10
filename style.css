@@ -172,6 +172,10 @@ kbd { font: 12px ui-monospace, Consolas, monospace; background: #fff3d6; color: 
 .panel.confirm { width: min(420px, calc(100vw - 32px)); text-align: center; }
 .ending-buttons { display: flex; gap: 12px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
 .ending-buttons button { min-width: 150px; font-size: 17px; padding: 8px 16px; }
+.ending-buttons .share-btn { background: #ffe6a0; }
+.share-msg { margin: 10px 0 0; padding: 6px 12px; border-radius: 6px; background: #2a2833; color: #f4efe6; text-align: center; font-weight: bold; }
+.share-text { display: block; width: 100%; margin-top: 8px; font: 14px/1.5 inherit; font-family: inherit; padding: 6px 8px; border: 2px solid #4a3428; border-radius: 6px; background: #fffaf0; color: #3a2a20; resize: vertical; }
+.share-text[hidden] { display: none; }
 #confirm-yes, #btn-again { background: var(--accent); }
 
 /* ───────── 本週目標（右上）＋訊息匣 ───────── */

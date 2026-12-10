@@ -43,6 +43,7 @@ import { createTouchControls } from './render/touchControls.js';
 import { drawTapMarker } from './render/tapMarker.js';
 import { createAudio } from './render/audio.js';
 import { cuesForEvents, choiceCue, finalCue } from './core/cues.js';
+import { shareText } from './core/share.js';
 import { localDateKey, dailySeed, dailyLabel, dailyBest, recordDailyBest, DAILY_MODE } from './core/daily.js';
 
 // 頂端留白，讓站在第 0 列的角色頭部不會被切掉
@@ -701,6 +702,7 @@ function setupTitle() {
   // 再玩一次：一般的新遊戲（每日挑戰之後也是；要再挑戰今天的題目就從標題畫面進去）
   document.getElementById('btn-again').addEventListener('click', () => { leaveGame(); pendingDaily = null; showSelect(); });
   document.getElementById('btn-title').addEventListener('click', () => { leaveGame(); showTitle(); });
+  document.getElementById('btn-share').addEventListener('click', () => { shareResult(); });
 }
 
 function continueGame() {
@@ -805,9 +807,47 @@ function openBlockingScreen() {
     clearSave(storage); // 結束的遊戲不能「繼續」
     if (dialog.open) closeDialog();
     hud.showFinal(state);
+    resetShare();
     if (state.daily) showDailyResult();
     sfx(finalCue(state.ending));
   }
+}
+
+// ───────── 分享成績（結局畫面）：手機用系統的分享；不行就複製到剪貼簿；都不行就給一個可以自己選取的文字框 ─────────
+const shareMsgEl = document.getElementById('share-msg');
+const shareTextEl = document.getElementById('share-text');
+function resetShare() {
+  shareMsgEl.hidden = true;
+  shareTextEl.hidden = true;
+}
+function shareNote(text) {
+  shareMsgEl.textContent = text;
+  shareMsgEl.hidden = false;
+}
+async function shareResult() {
+  if (!state?.ending) return;
+  const text = shareText(state);
+  resetShare();
+  // 系統分享（手機）：電腦上的分享視窗不太好用，電腦直接複製
+  if (touchMode && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: '教室長生存模擬器', text });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return; // 自己取消了
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    shareNote('📋 已複製，可以貼給朋友');
+    return;
+  } catch { /* 沒有權限或不是安全連線（http 的區網）：給文字框 */ }
+  shareTextEl.value = text;
+  shareTextEl.hidden = false;
+  shareNote(touchMode ? '複製不了，請長按下面的文字自己複製' : '複製不了，請選取下面的文字（Ctrl+C）自己複製');
+  shareTextEl.focus({ preventScroll: true });
+  shareTextEl.select();
+  shareTextEl.scrollIntoView({ block: 'nearest' });
 }
 
 // 結局畫面：每日挑戰的成績（記下今天的最佳分數；除錯的局不記）
