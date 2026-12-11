@@ -5,6 +5,7 @@ import { createGame, advanceGame, serialize, deserialize } from '../src/core/sta
 import { spawnEvent, choose } from '../src/core/eventEngine.js';
 import { storyHighlights, storyShareLine } from '../src/core/story.js';
 import { runUntil } from './helpers.js';
+import { createRng } from '../src/core/rng.js';
 
 const hm = (h, m = 0) => h * 60 + m;
 
@@ -146,6 +147,65 @@ test('share line: top highlights, short enough for a LINE message, ends with 你
   const items = line.slice('我這局遇到：'.length, -'…你呢？'.length).split('、');
   assert.ok(items.length >= 2 && items.length <= 4, line);
   assert.ok([...line].length <= 64, line);
-  assert.ok(!line.includes('搞砸'), line);
   assert.equal(storyShareLine(st, { max: 2 }).split('、').length, 2);
+});
+
+test('A5 區管巡店: recorded as a failure only when the penalty actually landed (escort covers one)', () => {
+  const run = others => {
+    const g = inClass();
+    for (const id of others) assert.ok(spawnEvent(g, id), id);
+    const a5 = spawnEvent(g, 'A5');
+    assert.ok(choose(g, a5.id, 1).ok); // 「我在門口等您！」陪同巡店
+    assert.equal(a5.flags.escort, true);
+    return g.story.find(x => x.defId === 'A5').outcome;
+  };
+  assert.equal(run([]), 'good');
+  assert.equal(run(['A3']), 'good'); // 一件沒處理，陪同說明抵掉
+  assert.equal(run(['A3', 'S1']), 'fail'); // 還剩一件：扣分了
+});
+
+test('a bad choice on an earlier step makes a multi-step event rough even if it ends well', () => {
+  let seen = false;
+  for (let seed = 1; seed <= 20 && !seen; seed++) {
+    const g = inClass();
+    const a3 = spawnEvent(g, 'A3');
+    const r = choose(g, a3.id, 1, { rng: createRng(seed) }); // 拍兩下
+    if (r.success !== false) continue;
+    g.player.busyUntil = null;
+    assert.ok(choose(g, a3.id, 0).ok); // 再好好抽出來
+    assert.equal(g.story.find(x => x.defId === 'A3').outcome, 'rough');
+    seen = true;
+  }
+  assert.ok(seen, 'found a failing roll');
+});
+
+test('share line: bad results are spelled out, missed lucky events are not bragged about, minor ones are left out', () => {
+  const st = fake([
+    e(2, 'G8', '區管打來稱讚', 'timeout'),
+    e(3, 'P5', '阿傑的家長說要轉去別家', 'timeout'),
+    e(4, 'A6', '突然停電', 'fail'),
+    e(5, 'G6', '路人進來問路', 'timeout'),
+    e(6, 'G1', '路人在看海報', 'timeout'),
+  ]);
+  const line = storyShareLine(st);
+  assert.ok(line.includes('區管打來稱讚（錯過了）'), line);
+  assert.ok(line.includes('阿傑的家長說要轉去別家（沒處理）'), line);
+  assert.ok(line.includes('突然停電（搞砸）'), line);
+  assert.ok(!line.includes('路人'), line);
+  const h = storyHighlights(st);
+  const g8 = h.find(x => x.defId === 'G8');
+  assert.equal(g8.mark, 'meh');
+  assert.equal(g8.text, '區管打來稱讚（錯過了）');
+  // 好事錯過不會比真的出包更「有戲」
+  assert.ok(g8.score < h.find(x => x.defId === 'A6').score);
+  // 只有小事：分享那一行是空的（用原本的「你能做得比我好嗎？」）
+  assert.equal(storyShareLine(fake([e(1, 'G6', '路人進來問路', 'timeout'), e(2, 'S4', '小美忘記帶課本')])), '');
+});
+
+test('share line: even the first item is cut to fit the limit', () => {
+  const long = '一二三四五六七八九十'.repeat(8);
+  const line = storyShareLine(fake([e(1, 'T1', long)]));
+  assert.ok([...line].length <= 64, `${[...line].length}: ${line}`);
+  assert.match(line, /^我這局遇到：一二三.*…\…你呢？$/);
+  assert.ok([...storyShareLine(fake([e(1, 'T1', long)]), { maxLen: 30 })].length <= 30);
 });

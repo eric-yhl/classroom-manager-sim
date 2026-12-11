@@ -28,8 +28,14 @@ function rarity(defId) {
 const BAD = new Set(['fail', 'timeout']);
 const OUTCOME_RANK = { good: 0, rough: 1, timeout: 2, fail: 3 };
 
+// 小事：常見、沒什麼好聊的（不放進分享那一行；沒處理也不特別加分）
+const MINOR = new Set(['G1', 'G6', 'S2', 'S4']);
+// 好事（幸運事件）：沒接到／沒成功 = 錯過機會，不是闖禍
+const isLucky = defId => DEFS.get(defId)?.category === 'lucky';
+
 // 同一種事件合成一行：只有一次 → 原本的標題（有名字）；好幾次而且標題一樣 → 「影印機卡紙 ×2」；
 // 名字不一樣 → 不寫名字（「學生突然哭了 ×3」）。有搞砸也有順利的寫「（搞砸 1 次）」。
+// text：結局的清單（旁邊有記號）；short：分享那一行（沒有記號，所以結果要寫出來：「（搞砸）」「（沒處理）」「（錯過了）」）。
 function eventLines(story) {
   const groups = new Map();
   story.forEach((s, i) => {
@@ -44,11 +50,24 @@ function eventLines(story) {
     const worst = g.items.reduce((w, s) => ((OUTCOME_RANK[s.outcome] ?? 0) > (OUTCOME_RANK[w] ?? 0) ? s.outcome : w), 'good');
     const same = g.items.every(s => s.title === g.items[0].title);
     const name = n === 1 || same ? g.items[0].title : plainTitle(g.defId);
-    let text = n > 1 ? `${name} ×${n}` : name;
-    if (n > 1 && bad > 0 && bad < n) text += `（搞砸 ${bad} 次）`;
-    const mark = bad ? 'bad' : worst === 'rough' ? 'meh' : 'good';
-    const score = rarity(g.defId) + (DRAMA[g.defId] ?? 0) + (bad ? 3 : mark === 'meh' ? 1 : 0) + 0.5 * (Math.min(n, 4) - 1);
-    return { kind: 'event', defId: g.defId, text, mark, count: n, day: g.day, order: g.first, score };
+    const lucky = isLucky(g.defId);
+    const minor = MINOR.has(g.defId);
+    const base = n > 1 ? `${name} ×${n}` : name;
+    let text = base;
+    let short = base;
+    if (bad && lucky) { // 好事錯過了：沒接到電話、試聽沒成…
+      const allTimeout = g.items.every(s => s.outcome !== 'fail');
+      text = short = bad < n ? `${base}（錯過 ${bad} 次）` : `${base}（${allTimeout ? '錯過了' : '沒成功'}）`;
+    } else if (bad && bad < n) {
+      text = short = `${base}（搞砸 ${bad} 次）`;
+    } else if (bad) {
+      short = `${base}（${g.items.every(s => s.outcome === 'timeout') ? '沒處理' : '搞砸'}）`;
+    }
+    const mark = bad ? (lucky ? 'meh' : 'bad') : worst === 'rough' ? 'meh' : 'good';
+    // 出包加 3 分（比較好聊）；好事錯過、小事沒處理只加一點點
+    const badBonus = bad ? (lucky || minor ? 0.5 : 3) : mark === 'meh' ? 1 : 0;
+    const score = rarity(g.defId) + (DRAMA[g.defId] ?? 0) + badBonus + 0.5 * (Math.min(n, 4) - 1);
+    return { kind: 'event', defId: g.defId, text, short, mark, count: n, day: g.day, order: g.first, score, minor };
   });
 }
 
@@ -112,16 +131,19 @@ export function storyHighlights(state, { limit = 8 } = {}) {
 }
 
 // 分享用的一行：「我這局遇到：林老師分手請假、影印機卡紙 ×2、被區管約談…你呢？」
-// 挑分數最高的幾件（最多 max 件、整行不超過 maxLen 個字）；什麼都沒遇到回傳 ''。
+// 挑分數最高的幾件（最多 max 件、整行不超過 maxLen 個字；小事不放）；壞結果寫出來（「（搞砸）」「（錯過了）」），
+// 不會把錯過的好事講得像在炫耀。什麼都沒遇到回傳 ''。
 export function storyShareLine(state, { max = 4, maxLen = 64 } = {}) {
-  const top = ranked(state);
+  const top = ranked(state).filter(h => !h.minor);
   const head = '我這局遇到：';
   const tail = '…你呢？';
+  const room = maxLen - [...head].length - [...tail].length; // 項目（含「、」）可以用的字數
   const items = [];
   for (const h of top) {
     if (items.length >= max) break;
-    const t = (h.short ?? h.text).replace(/（搞砸 \d+ 次）$/, '');
-    if (items.length && [...head, ...items.join('、'), '、', ...t, ...tail].length > maxLen) continue; // 太長：試試下一件
+    let t = h.short ?? h.text;
+    if (!items.length && [...t].length > room) t = `${[...t].slice(0, room - 1).join('')}…`; // 第一件就太長：截斷
+    if (items.length && [...items.join('、'), '、', ...t].length > room) continue; // 太長：試試下一件
     items.push(t);
   }
   return items.length ? `${head}${items.join('、')}${tail}` : '';

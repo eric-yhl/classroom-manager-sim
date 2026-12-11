@@ -1002,6 +1002,8 @@ function districtInspect(ctx, escort) {
   const open = unhandledVisible(state, inst);
   const count = Math.max(0, open.length - (escort ? 1 : 0)); // 陪同說明可以抵一件
   inst.flags.unhandled = open.length;
+  inst.flags.escort = !!escort;
+  inst.flags.storyFail = count > 0; // 真的被扣分了：「這局遇到的事」記成出包
   if (count > 0) {
     EFFECTS.allSeatedSatisfaction(ctx, Math.max(SP.districtPenaltyMax, SP.districtPenaltyEach * count));
     EFFECTS.nextWeek(ctx, 'hard');
@@ -1162,10 +1164,12 @@ function failureFallout(state, inst, def, outcome, out) {
 // 這局遇到的事（core/story.js：結局畫面、分享）：事件和少數有戲的系統任務，每處理完一件記一筆 { day, defId, title, outcome }。
 // outcome：'good'（順利）| 'rough'（處理完了但結果不太好：選項有前輩短評）| 'fail'（搞砸）| 'timeout'（沒處理）。
 // 舊存檔沒有 state.story（= 空的，第一次記的時候才建立）。
+// inst.flags.storyFail：事情「做完了」但其實出包（A5 區管巡店真的扣分了）；inst.flags.rough：中間的步驟選了有前輩短評的選項。
 const STORY_TASKS = new Set(['followUpCall', 'typhoonCalls']);
 function recordStory(state, inst, def, outcome, rough) {
   if (inst.ephemeral || outcome === 'gone' || (def.kind !== 'event' && !STORY_TASKS.has(inst.defId))) return;
-  const o = outcome === 'fail' || outcome === 'timeout' ? outcome : rough ? 'rough' : 'good';
+  const o = outcome === 'fail' || outcome === 'timeout' ? outcome
+    : inst.flags.storyFail ? 'fail' : rough || inst.flags.rough ? 'rough' : 'good';
   (state.story ??= []).push({ day: state.clock.day, defId: inst.defId, title: titleOf(state, inst), outcome: o });
 }
 
@@ -1260,6 +1264,7 @@ export function choose(state, instId, index, opts = {}) {
   const tip = mentorTip(def, c, { success, failed: complaintFailed });
   const next = inst.flags.end ? null : branch?.next ?? c.next ?? null; // flags.end：效果決定這件事結束了（A7 全部通知到）
   if (next && state.events.active.includes(inst)) {
+    if (tip) inst.flags.rough = true; // 中間的步驟就選得不好：最後順利也只算「差強人意」（這局遇到的事）
     inst.touched = true; // 玩家已經在處理了（經理不會因為它扣分）
     inst.step = next;
     // 步驟的 advance：條件都成立就直接進到下一步（倒垃圾：兩個垃圾桶都收了 → 門口）
