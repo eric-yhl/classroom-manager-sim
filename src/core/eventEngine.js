@@ -1159,7 +1159,18 @@ function failureFallout(state, inst, def, outcome, out) {
   return wom.length > 0;
 }
 
-function finish(state, inst, outcome, text, out) {
+// 這局遇到的事（core/story.js：結局畫面、分享）：事件和少數有戲的系統任務，每處理完一件記一筆 { day, defId, title, outcome }。
+// outcome：'good'（順利）| 'rough'（處理完了但結果不太好：選項有前輩短評）| 'fail'（搞砸）| 'timeout'（沒處理）。
+// 舊存檔沒有 state.story（= 空的，第一次記的時候才建立）。
+const STORY_TASKS = new Set(['followUpCall', 'typhoonCalls']);
+function recordStory(state, inst, def, outcome, rough) {
+  if (inst.ephemeral || outcome === 'gone' || (def.kind !== 'event' && !STORY_TASKS.has(inst.defId))) return;
+  const o = outcome === 'fail' || outcome === 'timeout' ? outcome : rough ? 'rough' : 'good';
+  (state.story ??= []).push({ day: state.clock.day, defId: inst.defId, title: titleOf(state, inst), outcome: o });
+}
+
+// rough：處理完了但結果不太好（只影響「這局遇到的事」的記號）
+function finish(state, inst, outcome, text, out, rough = false) {
   const i = state.events.active.indexOf(inst);
   if (i < 0) return;
   state.events.active.splice(i, 1);
@@ -1168,6 +1179,7 @@ function finish(state, inst, outcome, text, out) {
   const heard = (outcome === 'fail' || outcome === 'timeout') && failureFallout(state, inst, def, outcome, out ?? []);
   cleanup(state, inst);
   if (!inst.ephemeral) pushHistory(state, { title: titleOf(state, inst), text: text ?? '', outcome, kind: def.kind });
+  recordStory(state, inst, def, outcome, rough);
   out?.push({ type: outcome === 'timeout' ? 'eventTimeout' : 'eventResolved', id: inst.id, kind: def.kind, title: titleOf(state, inst), text: text ?? '', at: nowAbs(state) });
   // 口耳相傳讓同學休會了 → 跟他有關的事件、預約馬上收掉（不用等下一個檢查點）
   if (heard) purgeWithdrawn(state, out ?? []);
@@ -1261,7 +1273,7 @@ export function choose(state, instId, index, opts = {}) {
     // 客訴事件（complaint）最後的結果讓學生滿意度淨下降（沒擲骰的爛回答，例如 P1「送分題」）也算處理失敗：
     // 記點、口耳相傳、隔天再打來，跟誠實嘗試但擲骰失敗一樣（亂回答不會比認真處理還划算）
     const failed = success === false || complaintFailed;
-    finish(state, inst, failed ? 'fail' : 'done', text, out);
+    finish(state, inst, failed ? 'fail' : 'done', text, out, !!tip);
   }
   return { ok: true, text, success, next, out, tip };
 }

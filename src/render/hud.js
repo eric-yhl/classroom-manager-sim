@@ -17,7 +17,7 @@ import { modeOf, modeLabel, strikeState, titleIndexFor, totalStars, competitorAc
 import { BADGES } from '../data/achievements.js';
 import { badgesOfDay } from '../core/achievements.js';
 import { badgeIcon, starIcon, titleIcon } from './icons.js';
-import { dailyLabel } from '../core/daily.js';
+import { storyHighlights } from '../core/story.js';
 
 // 結局的「經理評語」列（分數由 computeScore 的 commentScore 決定：只有查完店離開才算）
 export function commentRowText(state) {
@@ -53,6 +53,30 @@ const G = CONFIG.goals;
 export const WITHDRAW_REASONS = {
   low: '滿意度太低', churn: '家長決定不續報', competitor: '被對面的補習班挖走', transfer: '轉去別家', sibling: '跟著兄弟姊妹一起走',
 };
+
+// 結局畫面「這局遇到的事」（core/story.js）：每一局都不一樣，可以跟旁邊的人比
+const STORY_MARKS = { good: ['👍', '順利'], meh: ['😓', '差強人意'], bad: ['💥', '出包'], note: ['📌', ''] };
+function storySection(state) {
+  const box = el('section', 'story');
+  box.append(el('h3', null, '這局遇到的事'));
+  const list = storyHighlights(state);
+  if (!list.length) {
+    box.append(el('p', 'muted', '這一局風平浪靜，什麼大事都沒發生。'));
+    return box;
+  }
+  const ul = el('ul', 'story-list');
+  for (const h of list) {
+    const li = el('li', `story-${h.mark}`);
+    const [icon, label] = STORY_MARKS[h.mark] ?? STORY_MARKS.note;
+    const mark = el('span', 'story-mark', icon);
+    if (label) mark.title = label;
+    mark.setAttribute('aria-label', label || '大事');
+    li.append(mark, el('span', 'story-day', h.day > 0 ? `第${h.day}天` : ''), el('span', 'story-text', h.text));
+    ul.append(li);
+  }
+  box.append(ul, el('p', 'story-hint', '每一局遇到的事都不一樣，「分享成績」問問朋友遇到什麼。'));
+  return box;
+}
 
 // 成就的格子。unlocked：{ [id]: { date, mode } }；fresh：這一局剛拿到的（加框）；only：只列這些
 export function badgeGrid(unlocked, { fresh = [], only = null, scale = 2 } = {}) {
@@ -307,7 +331,7 @@ export function createHud(doc = document) {
     showSummary(state) {
       const i = clockInfo(state.clock);
       const st = state.today.stats;
-      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}${state.daily ? `・每日挑戰 ${dailyLabel(state.daily)}` : ''}`;
+      summaryTitle.textContent = `今日結算・第${i.day}天（星期${i.weekday}）${state.today.closed ? '・颱風停課' : ''}`;
       summaryBody.replaceChildren();
       if (state.today.closed) {
         // A7：停課日直接快轉到結算（§7.2）
@@ -509,10 +533,11 @@ export function createHud(doc = document) {
       badge.style.background = GRADE_COLORS[e.grade];
       const ht = el('div');
       ht.append(el('div', 'ending-title', end.title),
-        el('div', 'ending-sub', `${state.daily ? `每日挑戰 ${dailyLabel(state.daily)}・` : ''}${MANAGERS[state.managerId]?.name ?? ''}・${modeLabel(state.mode)}模式・${TITLES[titleIndexFor(totalStars(state))].name}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
+        el('div', 'ending-sub', `${MANAGERS[state.managerId]?.name ?? ''}・${modeLabel(state.mode)}模式・${TITLES[titleIndexFor(totalStars(state))].name}・第${e.day}天${over ? '・評等固定為 D' : ''}`));
       head.append(badge, ht);
       finalBody.append(head);
       finalBody.append(el('p', 'ending-text', over ? `${GAME_OVER_ENDINGS[e.reason] ?? ''}\n\n${end.text}` : end.text));
+      finalBody.append(storySection(state));
 
       const s = e.score;
       const table = el('table', 'score-table');
