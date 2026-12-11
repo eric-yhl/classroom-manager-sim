@@ -32,8 +32,6 @@
         <button id="btn-continue" class="title-btn" type="button" hidden>繼續<small id="continue-info"></small></button>
         <button id="btn-new" class="title-btn primary" type="button">新遊戲</button>
       </div>
-      <!-- 每日挑戰：今天的日期決定種子，大家的題目一樣（固定普通難度） -->
-      <button id="btn-daily" class="daily-btn" type="button"><span id="daily-name">每日挑戰</span><small id="daily-info"></small></button>
       <div class="title-row">
         <button id="btn-badges" class="badges-btn" type="button"><span id="badges-btn-icon"></span><span id="badges-btn-text">成就</span></button>
         <button id="title-sound-btn" class="sound-btn title-sound" type="button" title="音效開關（V）" aria-label="音效開關（V）" aria-pressed="true">🔊 音效</button>
@@ -60,7 +58,6 @@
     <section id="select" hidden>
       <h1>教室長生存模擬器</h1>
       <p>選擇你的教室長 <button id="select-back" class="link-btn" type="button">← 回標題</button></p>
-      <p id="select-daily" class="select-daily" hidden></p>
       <div class="picks">
         <button id="pick-female" class="pick" type="button">
           <canvas width="16" height="23"></canvas>
@@ -80,7 +77,6 @@
         <span id="floor-label" class="floor">1F</span>
         <span id="hud-day" class="hud-day">第1天（第1週・星期一）</span>
         <span id="hud-title" class="hud-title"></span>
-        <span id="hud-daily" class="hud-daily" hidden></span>
         <span id="hud-clock" class="hud-clock">14:00</span>
         <span id="hud-slot" class="hud-slot"></span>
         <span id="hud-enrolled" class="hud-stat"></span>
@@ -183,12 +179,12 @@
             <li>每週五的評價給 0～3 顆星：達成的目標數 − 1，記點很少、沒被約談的「乾淨」一週再 +1。</li>
             <li>累積的星星決定頭銜（上方列）：見習教室長 → 正式（4 ★）→ 資深（7 ★）→ 金牌教室長（10 ★）。</li>
             <li>成就會記在這個瀏覽器裡（跟存檔分開），標題畫面的「成就」可以看全部。</li>
+            <li>每一局的學生、老師和遇到的事都不一樣。結局畫面會列出「這局遇到的事」（👍 順利、😓 差強人意、💥 出包），「分享成績」也會帶上幾件，問問朋友那一局遇到什麼。</li>
           </ul>
           <h3>難度</h3>
           <ul>
             <li><strong>普通</strong>：選項顯示確切的成功率，第一天有教學提示。</li>
             <li><strong>困難</strong>：事件期限約 ×0.8、麻煩事 ×1.3、扣分更重、流失更快、約談扣更多；成功率只顯示「很有把握／應該可以／有點冒險／賭一把」，沒有教學提示。</li>
-            <li><strong>每日挑戰</strong>（標題畫面）：用今天的日期決定學生、班表和事件，大家的題目都一樣，難度固定普通。標題畫面會顯示今天的最佳分數；結局可以「分享成績」跟朋友比。</li>
           </ul>
           <h3 id="help-badges-title">成就</h3>
           <div id="help-badges"></div>

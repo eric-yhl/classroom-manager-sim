@@ -35,7 +35,25 @@ test('save after the summary, load restores the next day at 14:00 with no blocki
   assert.ok(r.state);
   assert.equal(serialize(r.state), serialize(g));
   assert.equal(blockingScreen(r.state), null);
-  assert.deepEqual(savePreview(st), { day: 2, managerId: 'male', ended: false, mode: 'normal', daily: null });
+  assert.deepEqual(savePreview(st), { day: 2, managerId: 'male', ended: false, mode: 'normal' });
+});
+
+test('saves from the removed daily challenge and saves without a story load as normal games', () => {
+  const st = memStorage();
+  const g = createGame({ managerId: 'female', seed: 5 });
+  runUntil(g, 23 * 60, { speed: 40 });
+  advanceDay(g);
+  const old = JSON.parse(serialize(g));
+  old.daily = '2026-12-10'; // 2026-12-10 那一版的每日挑戰
+  delete old.story; // 更早的存檔沒有「這局遇到的事」
+  st.setItem(SAVE_KEY, JSON.stringify(old));
+  const r = loadGame(st);
+  assert.ok(r.state, JSON.stringify(r));
+  assert.equal('daily' in r.state, false);
+  assert.deepEqual(r.state.story, []);
+  assert.deepEqual(savePreview(st), { day: 2, managerId: 'female', ended: false, mode: 'normal' });
+  runUntil(r.state, 18 * 60, { speed: 40 }); // 接著玩也沒問題
+  assert.ok(Array.isArray(r.state.story));
 });
 
 test('no save / cleared save', () => {

@@ -4,9 +4,9 @@
 //   並記下這個頁面（resultingClientId）：它之後的所有請求都「快取優先」，整頁都是舊版。
 //   逾時之後網路還是回來的話，結果照樣存進快取（下次就是新版）。所有頁面（?seed=3、?utm=…）都存在同一個鍵（首頁）。
 // - 其他檔案（ES modules、CSS、圖示）：網路優先、沒有逾時（慢也等），只有真的網路錯誤才用快取。拿到就存一份。
-// 改了快取的結構才需要改 VERSION（舊的快取會在 activate 時刪掉）；平常部署不用改。
+// 改了快取的結構、或拿掉了檔案就改 VERSION（舊的快取會在 activate 時整個刪掉；v3：拿掉每日挑戰的 core/daily.js）。
 // 路徑全部相對於 sw.js 所在的位置（GitHub Pages 的子路徑 /classroom-manager-sim/ 也能用）。
-const VERSION = 'v2';
+const VERSION = 'v3';
 const PREFIX = 'classroom-manager-sim-';
 const CACHE = `${PREFIX}${VERSION}`;
 const CORE = ['./', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png'];

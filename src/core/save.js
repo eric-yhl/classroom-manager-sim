@@ -58,7 +58,7 @@ export function savePreview(storage) {
   const r = loadGame(storage);
   if (r.error) return { error: r.error };
   const s = r.state;
-  return { day: s.clock.day, managerId: s.managerId, ended: !!s.clock.ended, mode: s.mode ?? 'normal', daily: typeof s.daily === 'string' ? s.daily : null };
+  return { day: s.clock.day, managerId: s.managerId, ended: !!s.clock.ended, mode: s.mode ?? 'normal' };
 }
 
 export function clearSave(storage) {

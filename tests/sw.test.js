@@ -67,7 +67,7 @@ function makeSw() {
 const tick = () => new Promise(r => setImmediate(r));
 
 test('cache version is bumped and the precache list is relative', () => {
-  assert.match(CODE, /const VERSION = 'v2';/);
+  assert.match(CODE, /const VERSION = 'v3';/);
   const core = /const CORE = \[([^\]]*)\]/.exec(CODE)[1].match(/'([^']*)'/g).map(s => s.slice(1, -1));
   for (const f of core) assert.ok(!f.startsWith('/'), f);
   assert.match(CODE, /cache: 'reload'/, 'install bypasses the HTTP cache');
